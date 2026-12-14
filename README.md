@@ -1,6 +1,6 @@
 # Agent AI — etap 1
 
-Jeden proces Ktor dla Karola Wilczyńskiego. Główny agent (Koog) bierze wiadomość użytkownika, woła Ollamę i oddaje odpowiedź. Open WebUI rozmawia z tym procesem jak z API OpenAI. Osobna strona w tym samym procesie zapisuje zgodę albo odmowę na jedną operację.
+Jeden proces Ktor dla Karola Wilczyńskiego. Główny agent (Koog) bierze wiadomość użytkownika, woła model i oddaje odpowiedź. Domyślnie jest to Ollama. Gdy w `.env` jest klucz i `MODEL_PROVIDER` wskazuje OpenAI albo Anthropic, to samo wywołanie idzie do klienta chmurowego Kooga. Open WebUI rozmawia z tym procesem jak z API OpenAI. Osobna strona w tym samym procesie zapisuje zgodę albo odmowę na jedną operację.
 
 Etap 1 nie uruchamia narzędzi. Ekran zatwierdzeń działa na przykładowej operacji i na endpointcie, który dopisuje kolejne.
 
@@ -25,17 +25,9 @@ Zestaw jest złożony z aktualnych stabilnych wydań, które da się postawić r
 
 ### Koog, nie szkic
 
-W dokumentacji pojawia się `simpleOllamaAIExecutor`. W stabilnym 1.4.0 tej funkcji nie ma: leży w artefakcie beta `prompt-executor-llms-all`. Ten projekt używa stabilnego API:
+W dokumentacji pojawiają się `simpleOllamaAIExecutor`, `simpleOpenAIExecutor` i `simpleAnthropicExecutor`. W stabilnym 1.4.0 tych funkcji nie ma: leżą w artefakcie beta `prompt-executor-llms-all`. Ten projekt używa stabilnego API: `MultiLLMPromptExecutor` oraz `OllamaClient`, `OpenAILLMClient(apiKey)` albo `AnthropicLLMClient(apiKey)`. Id modelu jest kopią stałej z katalogu Kooga (`llama3.2`, `gpt-4o-mini`, `claude-haiku-4-5`), z podmienionym `id`, gdy zmienna modelu jest ustawiona.
 
-```kotlin
-AIAgent(
-    promptExecutor = MultiLLMPromptExecutor(OllamaClient(baseUrl)),
-    llmModel = OllamaModels.Meta.LLAMA_3_2.copy(id = modelId),
-    systemPrompt = "...",
-)
-```
-
-Id modelu bierze się ze zmiennej `OLLAMA_MODEL`. Domyślnie `llama3.2`, czyli mały model instruct z biblioteki Ollama. Koog ma stałą `llama3.2:latest`; `ollama pull llama3.2` ściąga właśnie ten tag, a Ollama przyjmuje obie nazwy.
+`ollama pull llama3.2` ściąga tag, który Ollama przyjmuje też jako `llama3.2:latest`.
 
 ## Linux Mint
 
@@ -46,6 +38,38 @@ sudo apt update
 sudo apt install docker.io docker-compose-v2
 sudo usermod -aG docker "$USER"
 ```
+
+## Klucze
+
+Skopiuj przykład i uzupełnij go na dysku. Plik `.env` jest w `.gitignore` i nie wchodzi do repozytorium. Nie wklejaj kluczy do czatu.
+
+```bash
+cp .env.example .env
+```
+
+Potem w edytorze, lokalnie, wpisz klucz w linii `OPENAI_API_KEY` albo `ANTHROPIC_API_KEY`. W tym README wartość zostaje pusta:
+
+```
+MODEL_PROVIDER=openai
+OPENAI_API_KEY=
+OPENAI_MODEL=gpt-4o-mini
+```
+
+albo
+
+```
+MODEL_PROVIDER=anthropic
+ANTHROPIC_API_KEY=
+ANTHROPIC_MODEL=claude-haiku-4-5
+```
+
+`MODEL_PROVIDER` przyjmuje `ollama`, `openai` albo `anthropic`. Puste i nierozpoznane wartości zostawiają Ollamę. Gdy wybierzesz dostawcę chmurowego, a odpowiadający klucz jest pusty, proces też zostaje przy Ollamie i pisze o tym jedną linię w logu (bez wartości klucza). Pusty `OPENAI_MODEL` oznacza `gpt-4o-mini`, pusty `ANTHROPIC_MODEL` oznacza `claude-haiku-4-5`.
+
+To nie jest polityka routingu. Jeden wybór obowiązuje od startu procesu do jego końca.
+
+`OPENAI_API_KEY` w `.env` jest kluczem do API OpenAI, którego używa Koog. W Compose Open WebUI ma osobną wartość `local-dev`: to tylko hasło, którym panel woła nasz proces. Nie wstawiaj tam klucza OpenAI ani Anthropic.
+
+Compose czyta `.env`, gdy plik istnieje. Adres Ollamy z pliku nie wygrywa w kontenerze: `OLLAMA_BASE_URL` zostaje `http://ollama:11434`.
 
 W katalogu repozytorium:
 
@@ -120,14 +144,14 @@ Odpowiedź bez strumienia ma `object: chat.completion`, model `agent.main` i `ch
 
 ## Bez Dockera, na hoście
 
-Ollama nasłuchuje na `http://localhost:11434` (to domyślna wartość `OLLAMA_BASE_URL`, gdy zmiennej nie ma).
+Ollama nasłuchuje na `http://localhost:11434` (to domyślna wartość `OLLAMA_BASE_URL`, gdy zmiennej nie ma). `./gradlew :app:run` czyta `.env` z katalogu repozytorium. Zmienna już ustawiona w powłoce wygrywa z plikiem.
 
 ```bash
 ollama pull llama3.2
 ./gradlew :app:run
 ```
 
-Port zmienia `PORT` (domyślnie 8080). Model zmienia `OLLAMA_MODEL`.
+Port zmienia `PORT` (domyślnie 8080). Model lokalny zmienia `OLLAMA_MODEL`. Dostawcę zmienia `MODEL_PROVIDER` w `.env`, jak w sekcji „Klucze”.
 
 Testy kształtu API, z agentem-zaślepką:
 
@@ -140,12 +164,12 @@ Testy kształtu API, z agentem-zaślepką:
 Trzy moduły Gradle, jeden proces:
 
 - `app` — Ktor: `/v1/chat/completions` (JSON i SSE), `/v1/models`, `/health`, strona `/approvals` i `/api/approvals`.
-- `agent` — główny agent Kooga i jeden klient Ollama. Obok leżą puste szwy, żeby dało się je później wyjąć.
+- `agent` — główny agent Kooga i jeden klient: Ollama, OpenAI albo Anthropic. Obok leżą puste szwy, żeby dało się je później wyjąć.
 - `core` — typy zadania i poziomu uprawnienia oraz interfejs tablicy decyzji.
 
 ## Tylko szew, jeszcze nie zbudowane
 
-- **Router modeli** (`ModelRouter`) — zawsze ten sam klient Ollama. Nie ma polityki wyboru.
+- **Router modeli** (`ModelRouter`) — jeden dostawca z `MODEL_PROVIDER`. Nie ma polityki kosztów ani przełączania w trakcie rozmowy.
 - **Sub-agenty** (`SubAgentKind`: coding, research, system) — sam interfejs, zero implementacji.
 - **MCP** (`McpServerEndpoint`) — miejsce na oficjalny serwer MCP. Klienta nie ma.
 - **Pamięć** (`MemoryStore`) — miejsce na późniejszy magazyn.

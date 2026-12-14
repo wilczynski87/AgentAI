@@ -1,22 +1,53 @@
 package aiagent.agent.router
 
+import ai.koog.prompt.executor.clients.anthropic.AnthropicLLMClient
+import ai.koog.prompt.executor.clients.anthropic.AnthropicModels
+import ai.koog.prompt.executor.clients.openai.OpenAILLMClient
+import ai.koog.prompt.executor.clients.openai.OpenAIModels
+import ai.koog.prompt.executor.llms.MultiLLMPromptExecutor
+import ai.koog.prompt.executor.model.PromptExecutor
 import ai.koog.prompt.executor.ollama.client.OllamaClient
+import ai.koog.prompt.executor.ollama.client.OllamaModels
+import ai.koog.prompt.llm.LLModel
 
 /**
- * Szew routera modeli. Etap 1 zawsze oddaje jednego klienta Ollama z Kooga.
- * Nie wybiera modelu według polityki i nie woła innych dostawców.
+ * Szew dostawcy modelu. Etap 1 buduje jednego klienta Kooga według [ModelSelection].
+ * Nie porównuje kosztów i nie przełącza dostawcy w trakcie rozmowy.
  */
 interface ModelRouter {
+    val providerName: String
     val modelId: String
+    val startupNote: String?
 
-    fun ollamaClient(): OllamaClient
+    fun executor(): PromptExecutor
+
+    fun model(): LLModel
 }
 
-class SingleOllamaRouter(
-    private val baseUrl: String,
-    override val modelId: String,
+class ChosenModelRouter(
+    private val selection: ModelSelection,
 ) : ModelRouter {
-    private val client: OllamaClient by lazy { OllamaClient(baseUrl) }
+    override val providerName: String = selection.providerName
+    override val modelId: String = selection.modelId
+    override val startupNote: String? = selection.startupNote
 
-    override fun ollamaClient(): OllamaClient = client
+    private val promptExecutor: PromptExecutor by lazy {
+        when (selection.provider) {
+            ModelProviderKind.OLLAMA -> MultiLLMPromptExecutor(OllamaClient(selection.ollamaBaseUrl))
+            ModelProviderKind.OPENAI -> MultiLLMPromptExecutor(
+                OpenAILLMClient(apiKey = requireNotNull(selection.apiKey)),
+            )
+            ModelProviderKind.ANTHROPIC -> MultiLLMPromptExecutor(
+                AnthropicLLMClient(apiKey = requireNotNull(selection.apiKey)),
+            )
+        }
+    }
+
+    override fun executor(): PromptExecutor = promptExecutor
+
+    override fun model(): LLModel = when (selection.provider) {
+        ModelProviderKind.OLLAMA -> OllamaModels.Meta.LLAMA_3_2.copy(id = selection.modelId)
+        ModelProviderKind.OPENAI -> OpenAIModels.Chat.GPT4oMini.copy(id = selection.modelId)
+        ModelProviderKind.ANTHROPIC -> AnthropicModels.Haiku_4_5.copy(id = selection.modelId)
+    }
 }

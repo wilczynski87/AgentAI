@@ -18,11 +18,17 @@ import io.ktor.server.response.respondRedirect
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import kotlinx.serialization.json.Json
+import org.slf4j.LoggerFactory
 
 fun main() {
-    val port = System.getenv("PORT")?.toIntOrNull() ?: 8080
+    val env = DotEnv.environment()
+    val agent = KoogMainAgent.fromEnvironment(env)
+    val log = LoggerFactory.getLogger("aiagent.app")
+    log.info("Dostawca modelu: {} ({})", agent.providerName, agent.modelId)
+    agent.startupNote?.let { log.info(it) }
+    val port = env("PORT")?.toIntOrNull() ?: 8080
     embeddedServer(Netty, port = port, host = "0.0.0.0") {
-        module()
+        module(agent = agent)
     }.start(wait = true)
 }
 
