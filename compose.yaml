@@ -1,0 +1,43 @@
+# Jeden proces Ktor, Ollama i Open WebUI. Bez Postgresa.
+# Linux Mint: docker compose up --build
+services:
+  ollama:
+    image: ollama/ollama:0.40.22
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama:/root/.ollama
+
+  ai-agent:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: "8080"
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_MODEL: llama3.2
+    depends_on:
+      - ollama
+
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:0.14.0
+    ports:
+      - "3000:8080"
+    environment:
+      # Open WebUI dokleja /models i /chat/completions. Adres kończy się na /v1, bez ukośnika dalej.
+      ENABLE_OPENAI_API: "True"
+      OPENAI_API_BASE_URL: http://ai-agent:8080/v1
+      OPENAI_API_KEY: local-dev
+      # Lista modeli ma przyjść z GET /v1/models tego procesu, nie z Ollamy obok.
+      ENABLE_OLLAMA_API: "False"
+      # OPENAI_API_* to ConfigVar: bez tego pierwsze uruchomienie zapisuje URL w bazie i późniejsza zmiana env nic nie daje.
+      ENABLE_PERSISTENT_CONFIG: "False"
+      WEBUI_AUTH: "False"
+    depends_on:
+      - ai-agent
+    volumes:
+      - open-webui:/app/backend/data
+
+volumes:
+  ollama:
+  open-webui:

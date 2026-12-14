@@ -1,0 +1,20 @@
+package aiagent.core.task
+
+import aiagent.core.permission.PermissionLevel
+
+/**
+ * Pamięć operacji czekających na decyzję. Etap 1 trzyma ją w procesie.
+ * Późniejsza baza podepnie się pod ten sam interfejs, bez osobnego silnika uprawnień.
+ */
+interface TaskBoard {
+    fun list(): List<AgentTask>
+
+    fun submit(
+        operation: String,
+        requiredPermission: PermissionLevel,
+        requestedBy: String,
+    ): AgentTask
+
+    /** Zwraca null, gdy nie ma zadania o tym id. Już rozstrzygnięte zostaje bez zmian. */
+    fun decide(id: String, approved: Boolean): AgentTask?
+}

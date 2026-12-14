@@ -1,0 +1,154 @@
+package aiagent.app
+
+import aiagent.agent.MainAgent
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.request.receive
+import io.ktor.server.response.header
+import io.ktor.server.response.respond
+import io.ktor.server.response.respondTextWriter
+import io.ktor.server.routing.Routing
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.route
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.util.UUID
+
+private val chatJson = Json {
+    encodeDefaults = true
+    explicitNulls = false
+}
+
+internal fun Routing.chatRoutes(agent: MainAgent) {
+    route("/v1") {
+        get("/models") {
+            call.respond(
+                ModelListResponse(
+                    objectType = "list",
+                    data = listOf(
+                        ModelCard(
+                            id = MAIN_MODEL_ID,
+                            objectType = "model",
+                            created = 0,
+                            ownedBy = "ai-agent",
+                        ),
+                    ),
+                ),
+            )
+        }
+
+        post("/chat/completions") {
+            val request = call.receive<ChatCompletionRequest>()
+            if (request.model != MAIN_MODEL_ID) {
+                call.respond(
+                    HttpStatusCode.NotFound,
+                    openAiError(
+                        message = "Model ${request.model} is not available. Use $MAIN_MODEL_ID.",
+                        type = "invalid_request_error",
+                        code = "model_not_found",
+                    ),
+                )
+                return@post
+            }
+            val turn = conversationText(request.messages)
+            if (turn.isEmpty()) {
+                call.respond(
+                    HttpStatusCode.BadRequest,
+                    openAiError(
+                        message = "messages must include text",
+                        type = "invalid_request_error",
+                        code = "empty_messages",
+                    ),
+                )
+                return@post
+            }
+
+            val reply = try {
+                agent.reply(turn)
+            } catch (error: Exception) {
+                call.application.environment.log.error("Main agent call failed", error)
+                call.respond(
+                    HttpStatusCode.BadGateway,
+                    openAiError(
+                        message = "Model call failed.",
+                        type = "server_error",
+                        code = "model_call_failed",
+                    ),
+                )
+                return@post
+            }
+
+            val id = "chatcmpl-${UUID.randomUUID()}"
+            val created = System.currentTimeMillis() / 1000
+            if (request.stream) {
+                call.response.header(HttpHeaders.CacheControl, "no-cache")
+                call.response.header("X-Accel-Buffering", "no")
+                call.respondTextWriter(contentType = ContentType.Text.EventStream) {
+                    write(sse(chunk(id, created, request.model, delta = ChatDelta(role = "assistant"))))
+                    reply.chunked(STREAM_PIECE).forEach { piece ->
+                        write(sse(chunk(id, created, request.model, delta = ChatDelta(content = piece))))
+                        flush()
+                    }
+                    write(
+                        sse(
+                            chunk(
+                                id,
+                                created,
+                                request.model,
+                                delta = ChatDelta(),
+                                finishReason = "stop",
+                            ),
+                        ),
+                    )
+                    write("data: [DONE]\n\n")
+                    flush()
+                }
+            } else {
+                call.respond(
+                    ChatCompletionResponse(
+                        id = id,
+                        objectType = "chat.completion",
+                        created = created,
+                        model = request.model,
+                        choices = listOf(
+                            ChatChoice(
+                                index = 0,
+                                message = ChatReplyMessage(role = "assistant", content = reply),
+                                finishReason = "stop",
+                            ),
+                        ),
+                    ),
+                )
+            }
+        }
+    }
+}
+
+private fun chunk(
+    id: String,
+    created: Long,
+    model: String,
+    delta: ChatDelta,
+    finishReason: String? = null,
+): String = chatJson.encodeToString(
+    ChatChunkResponse(
+        id = id,
+        objectType = "chat.completion.chunk",
+        created = created,
+        model = model,
+        choices = listOf(
+            ChatChunkChoice(index = 0, delta = delta, finishReason = finishReason),
+        ),
+    ),
+)
+
+private fun sse(payload: String): String = "data: $payload\n\n"
+
+internal fun openAiError(message: String, type: String, code: String): OpenAiErrorResponse =
+    OpenAiErrorResponse(OpenAiErrorBody(message = message, type = type, code = code))
+
+internal const val MAIN_MODEL_ID: String = "agent.main"
+
+private const val STREAM_PIECE: Int = 48
