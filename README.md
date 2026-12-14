@@ -1,6 +1,6 @@
 # Agent AI — etap 1
 
-Jeden proces Ktor dla Karola Wilczyńskiego. Główny agent (Koog) bierze wiadomość użytkownika, woła model i oddaje odpowiedź. Domyślnie jest to Ollama. Gdy w `.env` jest klucz i `MODEL_PROVIDER` wskazuje OpenAI albo Anthropic, to samo wywołanie idzie do klienta chmurowego Kooga. Open WebUI rozmawia z tym procesem jak z API OpenAI. Osobna strona w tym samym procesie zapisuje zgodę albo odmowę na jedną operację.
+Jeden proces Ktor dla Karola Wilczyńskiego. Główny agent (Koog) bierze wiadomość użytkownika, woła model i oddaje odpowiedź. Domyślnie jest to Ollama. Gdy `MODEL_PROVIDER` jest puste, krótki czat i proste pytania zostają na Ollamie, a długie zadanie programistyczne, zmiana wielu plików albo wyraźnie duże zadanie idzie do OpenAI (albo do Anthropic, gdy nie ma klucza OpenAI). Ustawione `MODEL_PROVIDER` wygrywa z tą regułą. Open WebUI rozmawia z tym procesem jak z API OpenAI. Osobna strona w tym samym procesie zapisuje zgodę albo odmowę na jedną operację.
 
 Etap 1 nie uruchamia narzędzi. Ekran zatwierdzeń działa na przykładowej operacji i na endpointcie, który dopisuje kolejne.
 
@@ -63,9 +63,7 @@ ANTHROPIC_API_KEY=
 ANTHROPIC_MODEL=claude-haiku-4-5
 ```
 
-`MODEL_PROVIDER` przyjmuje `ollama`, `openai` albo `anthropic`. Puste i nierozpoznane wartości zostawiają Ollamę. Gdy wybierzesz dostawcę chmurowego, a odpowiadający klucz jest pusty, proces też zostaje przy Ollamie i pisze o tym jedną linię w logu (bez wartości klucza). Pusty `OPENAI_MODEL` oznacza `gpt-4o-mini`, pusty `ANTHROPIC_MODEL` oznacza `claude-haiku-4-5`.
-
-To nie jest polityka routingu. Jeden wybór obowiązuje od startu procesu do jego końca.
+`MODEL_PROVIDER` przyjmuje `ollama`, `openai` albo `anthropic`. Ustawiona wartość obowiązuje każde wywołanie. Pusta zostawia Ollamę i tylko trudne zadanie idzie do OpenAI, a bez `OPENAI_API_KEY` do Anthropic. Bez klucza chmurowego zostaje Ollama. Nierozpoznana wartość zostawia Ollamę i nie włącza tej reguły. Gdy wybierzesz dostawcę chmurowego, a odpowiadający klucz jest pusty, proces też zostaje przy Ollamie i pisze o tym jedną linię w logu (bez wartości klucza). Pusty `OPENAI_MODEL` oznacza `gpt-4o-mini`, pusty `ANTHROPIC_MODEL` oznacza `claude-haiku-4-5`.
 
 `OPENAI_API_KEY` w `.env` jest kluczem do API OpenAI, którego używa Koog. W Compose Open WebUI ma osobną wartość `local-dev`: to tylko hasło, którym panel woła nasz proces. Nie wstawiaj tam klucza OpenAI ani Anthropic.
 
@@ -164,16 +162,16 @@ Testy kształtu API, z agentem-zaślepką:
 Trzy moduły Gradle, jeden proces:
 
 - `app` — Ktor: `/v1/chat/completions` (JSON i SSE), `/v1/models`, `/health`, strona `/approvals` i `/api/approvals`.
-- `agent` — główny agent Kooga i jeden klient: Ollama, OpenAI albo Anthropic. Obok leżą puste szwy, żeby dało się je później wyjąć.
+- `agent` — główny agent Kooga. Domyślnie Ollama; chmura tylko dla trudnego zadania, chyba że `MODEL_PROVIDER` jest ustawione.
 - `core` — typy zadania i poziomu uprawnienia oraz interfejs tablicy decyzji.
 
 ## Tylko szew, jeszcze nie zbudowane
 
-- **Router modeli** (`ModelRouter`) — jeden dostawca z `MODEL_PROVIDER`. Nie ma polityki kosztów ani przełączania w trakcie rozmowy.
+- **Router modeli** (`ModelRouter`) — `MODEL_PROVIDER` jest nadpisaniem. Puste: Ollama, a trudne zadanie programistyczne idzie do chmury, gdy jest klucz. Nie ma polityki kosztów.
 - **Sub-agenty** (`SubAgentKind`: coding, research, system) — sam interfejs, zero implementacji.
 - **MCP** (`McpServerEndpoint`) — miejsce na oficjalny serwer MCP. Klienta nie ma.
 - **Pamięć** (`MemoryStore`) — miejsce na późniejszy magazyn.
 - **Pliki** (`FilesystemGateway`) — miejsce na późniejszy dostęp do dysku.
 - **Uprawnienia** — poziom jest typem przy zadaniu. Nie ma silnika, który by go egzekwował. Zgoda tylko zmienia stan rekordu.
 
-Poza etapem 1: klient MCP, PostgreSQL, pgvector, polityka routingu, prawdziwe sub-agenty, Playwright, A2A, scheduler, OpenTelemetry, Kafka, Kubernetes.
+Poza etapem 1: klient MCP, PostgreSQL, pgvector, polityka kosztów, prawdziwe sub-agenty, Playwright, A2A, scheduler, OpenTelemetry, Kafka, Kubernetes.

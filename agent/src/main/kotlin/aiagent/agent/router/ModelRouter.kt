@@ -11,17 +11,45 @@ import ai.koog.prompt.executor.ollama.client.OllamaModels
 import ai.koog.prompt.llm.LLModel
 
 /**
- * Szew dostawcy modelu. Etap 1 buduje jednego klienta Kooga według [ModelSelection].
- * Nie porównuje kosztów i nie przełącza dostawcy w trakcie rozmowy.
+ * Szew dostawcy modelu. Jawne `MODEL_PROVIDER` buduje jednego klienta.
+ * Pusta wartość zostawia Ollamę i podmienia klienta tylko dla trudnego zadania.
  */
 interface ModelRouter {
     val providerName: String
     val modelId: String
     val startupNote: String?
 
+    fun forTurn(userTurn: String): ModelRouter = this
+
     fun executor(): PromptExecutor
 
     fun model(): LLModel
+}
+
+fun modelRouter(env: (String) -> String?): ModelRouter {
+    if (!env("MODEL_PROVIDER").isNullOrBlank()) return ChosenModelRouter(selectModel(env))
+    return DifficultyModelRouter(env)
+}
+
+class DifficultyModelRouter(
+    private val env: (String) -> String?,
+) : ModelRouter {
+    private val local = ChosenModelRouter(selectModel(env))
+    private val cloud = cloudForHardTask(env)?.let { ChosenModelRouter(it) }
+
+    override val providerName: String = local.providerName
+    override val modelId: String = local.modelId
+    override val startupNote: String? = cloud?.let {
+        "MODEL_PROVIDER nie jest ustawione. Krótki czat i proste pytania zostają na Ollamie. " +
+            "Długie zadanie programistyczne, zmiana wielu plików albo duże zadanie idzie do ${it.providerName}."
+    }
+
+    override fun forTurn(userTurn: String): ModelRouter =
+        if (cloud != null && taskNeedsCloudModel(userTurn)) cloud else local
+
+    override fun executor(): PromptExecutor = local.executor()
+
+    override fun model(): LLModel = local.model()
 }
 
 class ChosenModelRouter(

@@ -1,8 +1,9 @@
 package aiagent.agent.router
 
 /**
- * Jednorazowy wybór dostawcy. To nie jest polityka routingu: jedna wartość
- * `MODEL_PROVIDER` na start procesu. Pusty klucz chmurowy zostawia Ollamę.
+ * Wybór dostawcy. Ustawione `MODEL_PROVIDER` obowiązuje każde wywołanie.
+ * Pusta wartość zostawia Ollamę, a [taskNeedsCloudModel] może wskazać chmurę.
+ * Pusty klucz chmurowy zostawia Ollamę.
  */
 enum class ModelProviderKind {
     OLLAMA,
@@ -61,10 +62,46 @@ fun selectModel(env: (String) -> String?): ModelSelection {
     }
 }
 
+/**
+ * Puste `MODEL_PROVIDER` zostawia Ollamę. Trudne zadanie idzie do OpenAI,
+ * a gdy brakuje jego klucza — do Anthropic. Jawne `MODEL_PROVIDER` wygrywa.
+ */
+fun selectModelForTurn(env: (String) -> String?, userTurn: String): ModelSelection {
+    if (!env("MODEL_PROVIDER").isNullOrBlank()) return selectModel(env)
+    val local = selectModel(env)
+    if (!taskNeedsCloudModel(userTurn)) return local
+    return cloudForHardTask(env) ?: local
+}
+
 internal fun parseProvider(raw: String?): ModelProviderKind = when (raw?.trim()?.lowercase()) {
     "openai" -> ModelProviderKind.OPENAI
     "anthropic" -> ModelProviderKind.ANTHROPIC
     else -> ModelProviderKind.OLLAMA
+}
+
+internal fun cloudForHardTask(env: (String) -> String?): ModelSelection? {
+    val ollamaBaseUrl = env("OLLAMA_BASE_URL").orNonBlank(DEFAULT_OLLAMA_BASE_URL)
+    val openAiKey = env("OPENAI_API_KEY")?.trim()?.takeIf { it.isNotEmpty() }
+    if (openAiKey != null) {
+        return ModelSelection(
+            provider = ModelProviderKind.OPENAI,
+            modelId = env("OPENAI_MODEL").orNonBlank(DEFAULT_OPENAI_MODEL),
+            ollamaBaseUrl = ollamaBaseUrl,
+            apiKey = openAiKey,
+            missingKeyFor = null,
+        )
+    }
+    val anthropicKey = env("ANTHROPIC_API_KEY")?.trim()?.takeIf { it.isNotEmpty() }
+    if (anthropicKey != null) {
+        return ModelSelection(
+            provider = ModelProviderKind.ANTHROPIC,
+            modelId = env("ANTHROPIC_MODEL").orNonBlank(DEFAULT_ANTHROPIC_MODEL),
+            ollamaBaseUrl = ollamaBaseUrl,
+            apiKey = anthropicKey,
+            missingKeyFor = null,
+        )
+    }
+    return null
 }
 
 private fun cloudOrOllama(

@@ -2,12 +2,12 @@ package aiagent.agent
 
 import ai.koog.agents.core.agent.AIAgent
 import ai.koog.utils.io.use
-import aiagent.agent.router.ChosenModelRouter
 import aiagent.agent.router.ModelRouter
-import aiagent.agent.router.selectModel
+import aiagent.agent.router.modelRouter
 
 /**
- * Główny agent. Jedno wywołanie Kooga idzie do dostawcy wybranego przy starcie.
+ * Główny agent. Jawne `MODEL_PROVIDER` idzie do jednego klienta.
+ * Pusta wartość zostawia Ollamę i woła chmurę tylko dla trudnego zadania.
  *
  * Stabilne API Kooga 1.4.0 to [ai.koog.prompt.executor.llms.MultiLLMPromptExecutor]
  * oraz `OllamaClient`, `OpenAILLMClient` i `AnthropicLLMClient`.
@@ -22,9 +22,10 @@ class KoogMainAgent(
     val startupNote: String? = router.startupNote
 
     override suspend fun reply(userTurn: String): String {
+        val chosen = router.forTurn(userTurn)
         val agent = AIAgent(
-            promptExecutor = router.executor(),
-            llmModel = router.model(),
+            promptExecutor = chosen.executor(),
+            llmModel = chosen.model(),
             systemPrompt = SYSTEM_PROMPT,
             id = "main",
         )
@@ -36,6 +37,6 @@ class KoogMainAgent(
             "Jesteś głównym agentem. Odpowiadaj zwięźle w języku użytkownika."
 
         fun fromEnvironment(env: (String) -> String? = { name -> System.getenv(name) }): KoogMainAgent =
-            KoogMainAgent(ChosenModelRouter(selectModel(env)))
+            KoogMainAgent(modelRouter(env))
     }
 }

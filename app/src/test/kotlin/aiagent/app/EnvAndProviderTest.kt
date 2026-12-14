@@ -4,7 +4,10 @@ import aiagent.agent.router.DEFAULT_ANTHROPIC_MODEL
 import aiagent.agent.router.DEFAULT_OLLAMA_MODEL
 import aiagent.agent.router.DEFAULT_OPENAI_MODEL
 import aiagent.agent.router.ModelProviderKind
+import aiagent.agent.router.modelRouter
 import aiagent.agent.router.selectModel
+import aiagent.agent.router.selectModelForTurn
+import aiagent.agent.router.taskNeedsCloudModel
 import java.nio.file.Files
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -123,6 +126,131 @@ class EnvAndProviderTest {
         val env = DotEnv.environment(path = file, process = { name -> if (name == "PORT") "8080" else null })
         assertEquals("8080", env("PORT"))
         assertEquals("from-file", env("OPENAI_API_KEY"))
+    }
+
+    @Test
+    fun shortChatAndSimpleQuestionsStayOnOllama() {
+        val env: (String) -> String? = { name ->
+            if (name == "OPENAI_API_KEY") "test-openai" else null
+        }
+        listOf(
+            "Cześć, co u Ciebie?",
+            "Jaka jest stolica Francji?",
+            "Napisz funkcję, która dodaje dwie liczby.",
+            "Co robią ChatRoutes.kt i ModelSelection.kt?",
+            "Lubię długie spacery po Warszawie. ".repeat(40),
+        ).forEach { turn ->
+            assertFalse(taskNeedsCloudModel(turn))
+            val selection = selectModelForTurn(env, turn)
+            assertEquals(ModelProviderKind.OLLAMA, selection.provider)
+            assertNull(selection.apiKey)
+        }
+    }
+
+    @Test
+    fun hardCodingTaskUsesOpenAiWhenItsKeyExists() {
+        val env: (String) -> String? = { name ->
+            when (name) {
+                "OPENAI_API_KEY" -> "test-openai"
+                "ANTHROPIC_API_KEY" -> "test-anthropic"
+                "OPENAI_MODEL" -> "gpt-4.1-mini"
+                else -> null
+            }
+        }
+        val turns = listOf(
+            "Popraw błąd w ChatRoutes.kt i ModelSelection.kt.",
+            "Zmień kilka plików w module czatu.",
+            "Zaimplementuj cały moduł pamięci.",
+            "Zaimplementuj walidację.\n```kotlin\nfun valid(x: String) = x.isNotBlank()\n```\n" +
+                "Dopisz testy jednostkowe i obsługę błędów. ".repeat(30),
+        )
+        turns.forEach { turn ->
+            assertTrue(taskNeedsCloudModel(turn))
+            val selection = selectModelForTurn(env, turn)
+            assertEquals(ModelProviderKind.OPENAI, selection.provider)
+            assertEquals("gpt-4.1-mini", selection.modelId)
+            assertEquals("test-openai", selection.apiKey)
+        }
+    }
+
+    @Test
+    fun hardTaskUsesAnthropicWhenOpenAiKeyIsMissing() {
+        val selection = selectModelForTurn(
+            { name -> if (name == "ANTHROPIC_API_KEY") "test-anthropic" else null },
+            "Zaimplementuj cały moduł pamięci.",
+        )
+        assertEquals(ModelProviderKind.ANTHROPIC, selection.provider)
+        assertEquals(DEFAULT_ANTHROPIC_MODEL, selection.modelId)
+        assertEquals("test-anthropic", selection.apiKey)
+    }
+
+    @Test
+    fun hardTaskStaysOnOllamaWithoutCloudKey() {
+        val selection = selectModelForTurn({ null }, "Zaimplementuj cały moduł pamięci.")
+        assertEquals(ModelProviderKind.OLLAMA, selection.provider)
+        assertEquals(DEFAULT_OLLAMA_MODEL, selection.modelId)
+        assertNull(selection.apiKey)
+    }
+
+    @Test
+    fun explicitProviderOverridesTheDifficultyRule() {
+        val hard = "Popraw błąd w ChatRoutes.kt i ModelSelection.kt."
+        val forcedLocal = selectModelForTurn(
+            { name ->
+                when (name) {
+                    "MODEL_PROVIDER" -> "ollama"
+                    "OPENAI_API_KEY" -> "test-openai"
+                    else -> null
+                }
+            },
+            hard,
+        )
+        assertEquals(ModelProviderKind.OLLAMA, forcedLocal.provider)
+        assertNull(forcedLocal.apiKey)
+
+        val forcedCloud = selectModelForTurn(
+            { name ->
+                when (name) {
+                    "MODEL_PROVIDER" -> "anthropic"
+                    "ANTHROPIC_API_KEY" -> "test-anthropic"
+                    "OPENAI_API_KEY" -> "test-openai"
+                    else -> null
+                }
+            },
+            "Powiedz cześć jednym zdaniem.",
+        )
+        assertEquals(ModelProviderKind.ANTHROPIC, forcedCloud.provider)
+        assertEquals("test-anthropic", forcedCloud.apiKey)
+    }
+
+    @Test
+    fun unknownProviderDoesNotEnableTheDifficultyRule() {
+        val selection = selectModelForTurn(
+            { name ->
+                when (name) {
+                    "MODEL_PROVIDER" -> "azure"
+                    "OPENAI_API_KEY" -> "test-openai"
+                    else -> null
+                }
+            },
+            "Zaimplementuj cały moduł pamięci.",
+        )
+        assertEquals(ModelProviderKind.OLLAMA, selection.provider)
+        assertNull(selection.apiKey)
+    }
+
+    @Test
+    fun routerKeepsOllamaForChatAndNamesCloudWithoutTheKey() {
+        val router = modelRouter { name ->
+            if (name == "OPENAI_API_KEY") "test-openai" else null
+        }
+        assertEquals("ollama", router.providerName)
+        assertEquals(DEFAULT_OLLAMA_MODEL, router.modelId)
+        val note = requireNotNull(router.startupNote)
+        assertTrue(note.contains("openai"))
+        assertFalse(note.contains("test-openai"))
+        assertEquals("ollama", router.forTurn("Cześć").providerName)
+        assertEquals("openai", router.forTurn("Zmień kilka plików w agencie.").providerName)
     }
 
     @Test
