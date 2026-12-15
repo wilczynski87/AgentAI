@@ -130,7 +130,7 @@ class LocalFilesystem(
         log.info("read_file czeka na zatwierdzenie odczytu poza katalogiem")
         return FileOutcome.PendingRead(
             "Odczyt poza katalogiem projektu nie został wykonany. Czeka na zatwierdzenie: $APPROVALS_PAGE_URL " +
-                "Po zatwierdzeniu następna wiadomość w czacie poda wynik.",
+                "Po zatwierdzeniu wynik trafia do tej samej rozmowy.",
         )
     }
 

@@ -1,8 +1,12 @@
 package aiagent.app
 
 import aiagent.agent.approval.ApprovalEffect
+import aiagent.agent.approval.OperationResult
+import aiagent.agent.approval.formatApprovedResults
 import aiagent.agent.filesystem.FileReadFailed
 import aiagent.agent.filesystem.FileWriteFailed
+import aiagent.agent.memory.ConversationMemory
+import aiagent.agent.memory.NoConversationMemory
 import aiagent.agent.trace.AgentTraces
 import aiagent.agent.mcp.BrowserFailed
 import aiagent.agent.mcp.FetchFailed
@@ -23,6 +27,7 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import kotlinx.serialization.Serializable
+import org.slf4j.LoggerFactory
 
 @Serializable
 data class ApprovalBody(
@@ -54,6 +59,7 @@ data class ApiMessage(
 internal fun Routing.approvalRoutes(
     board: TaskBoard,
     effects: List<ApprovalEffect> = emptyList(),
+    memory: ConversationMemory = NoConversationMemory,
 ) {
     get("/approvals") {
         call.respondText(
@@ -63,10 +69,10 @@ internal fun Routing.approvalRoutes(
     }
 
     post("/approvals/{id}/approve") {
-        call.decideAndRedirect(board, effects, call.parameters["id"], approved = true)
+        call.decideAndRedirect(board, effects, memory, call.parameters["id"], approved = true)
     }
     post("/approvals/{id}/deny") {
-        call.decideAndRedirect(board, effects, call.parameters["id"], approved = false)
+        call.decideAndRedirect(board, effects, memory, call.parameters["id"], approved = false)
     }
 
     route("/api/approvals") {
@@ -93,10 +99,10 @@ internal fun Routing.approvalRoutes(
             call.respond(HttpStatusCode.Created, created.toResponse())
         }
         post("/{id}/approve") {
-            respondDecision(board, effects, call.parameters["id"], approved = true)
+            respondDecision(board, effects, memory, call.parameters["id"], approved = true)
         }
         post("/{id}/deny") {
-            respondDecision(board, effects, call.parameters["id"], approved = false)
+            respondDecision(board, effects, memory, call.parameters["id"], approved = false)
         }
     }
 }
@@ -104,11 +110,12 @@ internal fun Routing.approvalRoutes(
 private suspend fun io.ktor.server.application.ApplicationCall.decideAndRedirect(
     board: TaskBoard,
     effects: List<ApprovalEffect>,
+    memory: ConversationMemory,
     id: String?,
     approved: Boolean,
 ) {
     val task = try {
-        applyApprovalDecision(board, effects, id, approved)
+        applyApprovalDecision(board, effects, memory, id, approved)
     } catch (_: FileWriteFailed) {
         application.environment.log.error("Zatwierdzony zapis nie powiódł się")
         respond(HttpStatusCode.InternalServerError, "Nie udało się zapisać pliku.")
@@ -140,11 +147,12 @@ private suspend fun io.ktor.server.application.ApplicationCall.decideAndRedirect
 private suspend fun io.ktor.server.routing.RoutingContext.respondDecision(
     board: TaskBoard,
     effects: List<ApprovalEffect>,
+    memory: ConversationMemory,
     id: String?,
     approved: Boolean,
 ) {
     val task = try {
-        applyApprovalDecision(board, effects, id, approved)
+        applyApprovalDecision(board, effects, memory, id, approved)
     } catch (_: FileWriteFailed) {
         call.application.environment.log.error("Zatwierdzony zapis nie powiódł się")
         call.respond(HttpStatusCode.InternalServerError, ApiMessage("Nie udało się zapisać pliku."))
@@ -176,6 +184,7 @@ private suspend fun io.ktor.server.routing.RoutingContext.respondDecision(
 internal suspend fun applyApprovalDecision(
     board: TaskBoard,
     effects: List<ApprovalEffect>,
+    memory: ConversationMemory,
     id: String?,
     approved: Boolean,
 ): AgentTask? {
@@ -187,12 +196,31 @@ internal suspend fun applyApprovalDecision(
     return AgentTraces.approval(approved) {
         if (approved) {
             for (effect in effects) effect.commit(id)
+            deliverApprovedResult(board, memory, id)
         } else {
             effects.forEach { it.discard(id) }
         }
         board.decide(id, approved)
     }
 }
+
+private fun deliverApprovedResult(board: TaskBoard, memory: ConversationMemory, id: String) {
+    val task = board.list().firstOrNull { it.id == id } ?: return
+    val conversation = task.conversationId ?: return
+    val output = task.output ?: return
+    if (task.requiredPermission != PermissionLevel.EXECUTE && task.requiredPermission != PermissionLevel.READ) return
+    val text = formatApprovedResults(listOf(OperationResult(task.id, task.operation, output)))
+    try {
+        memory.recordReply(conversation, text)
+    } catch (error: Exception) {
+        log.error("Wynik nie trafił do rozmowy ({})", error.javaClass.simpleName)
+        return
+    }
+    board.markResultsReported(listOf(id))
+    log.info("Zatwierdzony wynik trafia do tej samej rozmowy")
+}
+
+private val log = LoggerFactory.getLogger("aiagent.app.ApprovalRoutes")
 
 private fun AgentTask.toResponse(): ApprovalResponse = ApprovalResponse(
     id = id,

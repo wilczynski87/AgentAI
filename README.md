@@ -104,11 +104,11 @@ Kontenery widzą się po nazwie usługi. Z hosta Ollama jest pod `http://localho
 
 [http://localhost:8080/approvals](http://localhost:8080/approvals)
 
-Przy starcie leży jedna przykładowa operacja („Przykładowy odczyt notatek”). Przyciski **Zatwierdź** i **Odrzuć** dotyczą jednej operacji. Sama decyzja zostaje na stronie. Zapis pliku wykonuje się dopiero tutaj, po zatwierdzeniu. Polecenie (`run_command`) też czeka tutaj i rusza w kontenerze `mcp-shell` dopiero po zatwierdzeniu. Pobranie strony (`fetch_url`) czeka tutaj i rusza w kontenerze `mcp-fetch` dopiero po zatwierdzeniu. Wynik polecenia albo pobrania wraca w następnej wiadomości tego samego czatu.
+Przy starcie leży jedna przykładowa operacja („Przykładowy odczyt notatek”). Przyciski **Zatwierdź** i **Odrzuć** dotyczą jednej operacji. Sama decyzja zostaje na stronie. Zapis pliku wykonuje się dopiero tutaj, po zatwierdzeniu. Polecenie (`run_command`) też czeka tutaj i rusza w kontenerze `mcp-shell` dopiero po zatwierdzeniu. Pobranie strony (`fetch_url`) czeka tutaj i rusza w kontenerze `mcp-fetch` dopiero po zatwierdzeniu. Wynik polecenia, pobrania albo odczytu poza katalogiem trafia od razu do tej samej rozmowy, bez kolejnej wiadomości.
 
 Gdy użytkownik prosi w czacie o zatwierdzenie, agent woła `request_approval`. Tytuł bierze z prośby. W odpowiedzi jest dokładnie `http://localhost:8080/approvals`. Agent nie otwiera okna przeglądarki.
 
-Odczyt (`read_file`) w katalogu `ALLOWED_FILES_DIR` nie wymaga zgody. Pusta zmienna oznacza katalog procesu. W Compose jest to `/workspace`, czyli zamontowany katalog projektu. Zapis (`write_file`) w tym katalogu tworzy jedno oczekujące zatwierdzenie i nie zmienia pliku, dopóki nie zostanie zatwierdzone. Ścieżka poza katalogiem, także przez `..` albo dowiązanie, nie jest odmową: odczyt i zapis dostają po jednym oczekującym zatwierdzeniu i wykonują się dopiero po zgodzie. Wynik odczytu poza katalogiem wraca w następnej wiadomości czatu.
+Odczyt (`read_file`) w katalogu `ALLOWED_FILES_DIR` nie wymaga zgody. Pusta zmienna oznacza katalog procesu. W Compose jest to `/workspace`, czyli zamontowany katalog projektu. Zapis (`write_file`) w tym katalogu tworzy jedno oczekujące zatwierdzenie i nie zmienia pliku, dopóki nie zostanie zatwierdzone. Ścieżka poza katalogiem, także przez `..` albo dowiązanie, nie jest odmową: odczyt i zapis dostają po jednym oczekującym zatwierdzeniu i wykonują się dopiero po zgodzie. Wynik odczytu poza katalogiem trafia od razu do tej samej rozmowy.
 
 `run_command` woła gotowy serwer `mcp-server-commands` przez klienta Kotlin MCP SDK. Puste `MCP_SHELL_URL` oznacza brak poleceń. W Compose adres to `http://mcp-shell:3001/mcp`. Kontener poleceń nie montuje projektu i nie dostaje gniazda Dockera.
 

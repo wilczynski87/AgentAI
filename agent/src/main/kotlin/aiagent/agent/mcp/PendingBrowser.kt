@@ -41,7 +41,7 @@ class PendingBrowser(
         }
         remember(Action.Open(clean), "Przeglądarka: " + clean.take(TITLE_LIMIT))
         return "Strona nie została otwarta. Czeka na zatwierdzenie: $APPROVALS_PAGE_URL " +
-            "Po zatwierdzeniu następna wiadomość w czacie poda wynik."
+            "Po zatwierdzeniu wynik trafia do tej samej rozmowy."
     }
 
     fun stageClick(target: String): String {
@@ -56,7 +56,7 @@ class PendingBrowser(
         }
         remember(Action.Click(clean), "Kliknięcie: " + clean.take(TITLE_LIMIT))
         return "Kliknięcie nie zostało wykonane. Czeka na zatwierdzenie: $APPROVALS_PAGE_URL " +
-            "Po zatwierdzeniu następna wiadomość w czacie poda wynik."
+            "Po zatwierdzeniu wynik trafia do tej samej rozmowy."
     }
 
     override suspend fun commit(id: String) {

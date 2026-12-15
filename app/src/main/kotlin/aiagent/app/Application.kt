@@ -192,7 +192,7 @@ fun Application.module(
             )
         }
         chatRoutes(mainAgent, conversation, schedule)
-        approvalRoutes(board, listOfNotNull<ApprovalEffect>(filesystem, shell, pages, tabs))
+        approvalRoutes(board, listOfNotNull<ApprovalEffect>(filesystem, shell, pages, tabs), conversation)
     }
 }
 
@@ -241,17 +241,17 @@ private fun pendingCommands(
 
 /** To samo miejsce, które czyta strona /approvals. Sama prośba niczego nie wykonuje. */
 fun TaskBoard.asApprovalRecorder(): ApprovalRecorder = ApprovalRecorder { title ->
-    submit(title, PermissionLevel.READ, "agent.main")
+    submit(title, PermissionLevel.READ, "agent.main", BoundConversation.id())
 }
 
 /** Odczyt poza katalogiem projektu. Plik jest czytany dopiero po zatwierdzeniu tego rekordu. */
 fun TaskBoard.asReadApprovalSink(): WriteApprovalSink = WriteApprovalSink { title ->
-    submit(title, PermissionLevel.READ, "agent.main").id
+    submit(title, PermissionLevel.READ, "agent.main", BoundConversation.id()).id
 }
 
 /** Zapis pliku. Dysk zmienia się dopiero po zatwierdzeniu tego rekordu. */
 fun TaskBoard.asWriteApprovalSink(): WriteApprovalSink = WriteApprovalSink { title ->
-    submit(title, PermissionLevel.WRITE, "agent.main").id
+    submit(title, PermissionLevel.WRITE, "agent.main", BoundConversation.id()).id
 }
 
 /** Katalog projektu oraz odczyty poza nim. Odczyt w środku jest od razu. */
@@ -264,17 +264,17 @@ fun projectFilesystem(root: java.nio.file.Path, board: TaskBoard): LocalFilesyst
 
 /** Polecenie. Proces rusza dopiero po zatwierdzeniu tego rekordu, w kontenerze. */
 fun TaskBoard.asCommandApprovalSink(): WriteApprovalSink = WriteApprovalSink { title ->
-    submit(title, PermissionLevel.EXECUTE, "agent.main").id
+    submit(title, PermissionLevel.EXECUTE, "agent.main", BoundConversation.id()).id
 }
 
 /** Strona z sieci. Pobranie rusza dopiero po zatwierdzeniu tego rekordu. */
 fun TaskBoard.asFetchApprovalSink(): WriteApprovalSink = WriteApprovalSink { title ->
-    submit(title, PermissionLevel.READ, "agent.main").id
+    submit(title, PermissionLevel.READ, "agent.main", BoundConversation.id()).id
 }
 
 /** Przeglądarka. Otwarcie albo kliknięcie rusza dopiero po zatwierdzeniu tego rekordu. */
 fun TaskBoard.asBrowserApprovalSink(): WriteApprovalSink = WriteApprovalSink { title ->
-    submit(title, PermissionLevel.READ, "agent.main").id
+    submit(title, PermissionLevel.READ, "agent.main", BoundConversation.id()).id
 }
 
 /** Następna wiadomość czatu oddaje wynik zatwierdzonego polecenia albo pobrania. */

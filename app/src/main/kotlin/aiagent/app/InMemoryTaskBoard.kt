@@ -18,6 +18,7 @@ class InMemoryTaskBoard : TaskBoard {
         operation: String,
         requiredPermission: PermissionLevel,
         requestedBy: String,
+        conversationId: String?,
     ): AgentTask = synchronized(tasks) {
         val task = AgentTask(
             id = UUID.randomUUID().toString(),
@@ -25,6 +26,7 @@ class InMemoryTaskBoard : TaskBoard {
             requiredPermission = requiredPermission,
             state = TaskState.PENDING_APPROVAL,
             requestedBy = requestedBy.trim(),
+            conversationId = conversationId?.trim()?.ifEmpty { null },
         )
         tasks[task.id] = task
         task

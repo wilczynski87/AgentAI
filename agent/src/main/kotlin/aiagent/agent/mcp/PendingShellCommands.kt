@@ -32,7 +32,7 @@ class PendingShellCommands(
         synchronized(gate) { pending[id] = clean }
         log.info("run_command czeka na zatwierdzenie")
         return "Polecenie nie zostało uruchomione. Czeka na zatwierdzenie: $APPROVALS_PAGE_URL " +
-            "Po zatwierdzeniu następna wiadomość w czacie poda wynik."
+            "Po zatwierdzeniu wynik trafia do tej samej rozmowy."
     }
 
     override suspend fun commit(id: String) {

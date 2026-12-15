@@ -23,4 +23,5 @@ data class AgentTask(
     val requestedBy: String,
     val output: String? = null,
     val reported: Boolean = false,
+    val conversationId: String? = null,
 )

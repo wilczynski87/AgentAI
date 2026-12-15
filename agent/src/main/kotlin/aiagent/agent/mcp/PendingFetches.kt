@@ -32,7 +32,7 @@ class PendingFetches(
         synchronized(gate) { pending[id] = clean }
         log.info("fetch_url czeka na zatwierdzenie")
         return "Strona nie została pobrana. Czeka na zatwierdzenie: $APPROVALS_PAGE_URL " +
-            "Po zatwierdzeniu następna wiadomość w czacie poda wynik."
+            "Po zatwierdzeniu wynik trafia do tej samej rozmowy."
     }
 
     override suspend fun commit(id: String) {

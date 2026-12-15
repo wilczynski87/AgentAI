@@ -20,6 +20,7 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 private val chatJson = Json {
@@ -96,17 +97,19 @@ internal fun Routing.chatRoutes(
             val latestUser = turns.lastOrNull { it.role.equals("user", ignoreCase = true) }?.content.orEmpty()
             val due = reminders.claim(conversationId)
             val reply = try {
-                when {
-                    due != null -> due
-                    isReminderAsk(latestUser) -> {
-                        val parsed = explicitReminder(latestUser)
-                        if (parsed == null) {
-                            "Odmowa: podaj liczbę minut od 1 do 10 i treść po dwukropku."
-                        } else {
-                            reminders.stage(conversationId, parsed.minutes, parsed.text)
+                withContext(BoundConversation(conversationId)) {
+                    when {
+                        due != null -> due
+                        isReminderAsk(latestUser) -> {
+                            val parsed = explicitReminder(latestUser)
+                            if (parsed == null) {
+                                "Odmowa: podaj liczbę minut od 1 do 10 i treść po dwukropku."
+                            } else {
+                                reminders.stage(conversationId, parsed.minutes, parsed.text)
+                            }
                         }
+                        else -> agent.reply(turn)
                     }
-                    else -> agent.reply(turn)
                 }
             } catch (error: Exception) {
                 call.application.environment.log.error("Main agent call failed ({})", error.javaClass.simpleName)
