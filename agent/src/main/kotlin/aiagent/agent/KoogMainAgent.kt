@@ -4,7 +4,10 @@ import ai.koog.agents.core.agent.AIAgent
 import ai.koog.agents.core.tools.ToolRegistry
 import ai.koog.utils.io.use
 import aiagent.agent.approval.ApprovalRecorder
+import aiagent.agent.approval.NoApprovedResults
+import aiagent.agent.approval.OperationResults
 import aiagent.agent.approval.RequestApprovalTools
+import aiagent.agent.approval.formatApprovedResults
 import aiagent.agent.approval.replyWithApprovalPage
 import aiagent.agent.filesystem.FilesystemTools
 import aiagent.agent.filesystem.LocalFilesystem
@@ -32,12 +35,20 @@ class KoogMainAgent(
     private val files: LocalFilesystem,
     private val commands: PendingShellCommands,
     private val fetches: PendingFetches,
+    private val results: OperationResults = NoApprovedResults,
 ) : MainAgent {
     val providerName: String = router.providerName
     val modelId: String = router.modelId
     val startupNote: String? = router.startupNote
 
     override suspend fun reply(userTurn: String): String {
+        val ready = results.unreported()
+        if (ready.isNotEmpty()) {
+            log.info("Czat oddaje wynik zatwierdzonej operacji")
+            val reply = formatApprovedResults(ready)
+            results.markReported(ready.map { it.id })
+            return reply
+        }
         val chosen = router.forTurn(userTurn)
         log.info("Wybrany dostawca: {}", chosen.providerName)
         var requested = false
@@ -98,6 +109,7 @@ class KoogMainAgent(
             files: LocalFilesystem,
             commands: PendingShellCommands,
             fetches: PendingFetches,
-        ): KoogMainAgent = KoogMainAgent(modelRouter(env), approvals, files, commands, fetches)
+            results: OperationResults = NoApprovedResults,
+        ): KoogMainAgent = KoogMainAgent(modelRouter(env), approvals, files, commands, fetches, results)
     }
 }

@@ -49,6 +49,25 @@ class InMemoryTaskBoard : TaskBoard {
         }
     }
 
+    override fun listUnreportedResults(): List<AgentTask> = synchronized(tasks) {
+        tasks.values.filter { task ->
+            task.state == TaskState.APPROVED &&
+                task.output != null &&
+                !task.reported &&
+                (task.requiredPermission == PermissionLevel.EXECUTE ||
+                    task.requiredPermission == PermissionLevel.READ)
+        }
+    }
+
+    override fun markResultsReported(ids: Collection<String>) {
+        synchronized(tasks) {
+            ids.forEach { id ->
+                val current = tasks[id] ?: return@forEach
+                tasks[id] = current.copy(reported = true)
+            }
+        }
+    }
+
     /**
      * Jedna przykładowa operacja, żeby ekran miał co pokazać, zanim pojawią się narzędzia.
      * Drugie wywołanie nic nie dopisuje.

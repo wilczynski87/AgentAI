@@ -104,7 +104,7 @@ Kontenery widzą się po nazwie usługi. Z hosta Ollama jest pod `http://localho
 
 [http://localhost:8080/approvals](http://localhost:8080/approvals)
 
-Przy starcie leży jedna przykładowa operacja („Przykładowy odczyt notatek”). Przyciski **Zatwierdź** i **Odrzuć** dotyczą jednej operacji. Sama decyzja zostaje na stronie. Zapis pliku wykonuje się dopiero tutaj, po zatwierdzeniu. Polecenie (`run_command`) też czeka tutaj i rusza w kontenerze `mcp-shell` dopiero po zatwierdzeniu. Pobranie strony (`fetch_url`) czeka tutaj i rusza w kontenerze `mcp-fetch` dopiero po zatwierdzeniu.
+Przy starcie leży jedna przykładowa operacja („Przykładowy odczyt notatek”). Przyciski **Zatwierdź** i **Odrzuć** dotyczą jednej operacji. Sama decyzja zostaje na stronie. Zapis pliku wykonuje się dopiero tutaj, po zatwierdzeniu. Polecenie (`run_command`) też czeka tutaj i rusza w kontenerze `mcp-shell` dopiero po zatwierdzeniu. Pobranie strony (`fetch_url`) czeka tutaj i rusza w kontenerze `mcp-fetch` dopiero po zatwierdzeniu. Wynik polecenia albo pobrania wraca w następnej wiadomości tego samego czatu.
 
 Gdy użytkownik prosi w czacie o zatwierdzenie, agent woła `request_approval`. Tytuł bierze z prośby. W odpowiedzi jest dokładnie `http://localhost:8080/approvals`. Agent nie otwiera okna przeglądarki.
 

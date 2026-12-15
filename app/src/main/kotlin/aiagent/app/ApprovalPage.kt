@@ -50,6 +50,7 @@ internal fun renderApprovals(tasks: List<AgentTask>): String {
               Odczyt pliku w dozwolonym katalogu nie czeka na zgodę. Zapis pliku czeka tutaj
               i wykonuje się dopiero po zatwierdzeniu. Polecenie czeka tutaj i rusza w kontenerze
               dopiero po zatwierdzeniu. Pobranie strony czeka tutaj i rusza dopiero po zatwierdzeniu.
+              Po zatwierdzeniu następna wiadomość w czacie podaje wynik.
               Inna prośba tylko zapisuje decyzję.</p>
             <h2>Oczekujące</h2>
             $pendingHtml

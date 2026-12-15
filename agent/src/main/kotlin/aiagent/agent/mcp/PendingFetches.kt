@@ -31,7 +31,8 @@ class PendingFetches(
         val id = approvals.record(title)
         synchronized(gate) { pending[id] = clean }
         log.info("fetch_url czeka na zatwierdzenie")
-        return "Strona nie została pobrana. Czeka na zatwierdzenie: $APPROVALS_PAGE_URL"
+        return "Strona nie została pobrana. Czeka na zatwierdzenie: $APPROVALS_PAGE_URL " +
+            "Po zatwierdzeniu następna wiadomość w czacie poda wynik."
     }
 
     override suspend fun commit(id: String) {

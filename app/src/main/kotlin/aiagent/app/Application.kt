@@ -4,6 +4,8 @@ import aiagent.agent.KoogMainAgent
 import aiagent.agent.MainAgent
 import aiagent.agent.approval.ApprovalRecorder
 import aiagent.agent.approval.ApprovalEffect
+import aiagent.agent.approval.OperationResult
+import aiagent.agent.approval.OperationResults
 import aiagent.agent.filesystem.LocalFilesystem
 import aiagent.agent.filesystem.WriteApprovalSink
 import aiagent.agent.filesystem.allowedFilesRoot
@@ -36,7 +38,14 @@ fun main() {
     val files = LocalFilesystem(allowedFilesRoot(env), board.asWriteApprovalSink())
     val commands = pendingCommands(env, board)
     val fetches = pendingFetches(env, board)
-    val agent = KoogMainAgent.fromEnvironment(env, board.asApprovalRecorder(), files, commands, fetches)
+    val agent = KoogMainAgent.fromEnvironment(
+        env,
+        board.asApprovalRecorder(),
+        files,
+        commands,
+        fetches,
+        board.asOperationResults(),
+    )
     val log = LoggerFactory.getLogger("aiagent.app")
     log.info("Dostawca modelu: {} ({})", agent.providerName, agent.modelId)
     log.info("Katalog plików: {}", files.sourceId)
@@ -92,6 +101,7 @@ fun Application.module(
         files = requireNotNull(filesystem),
         commands = requireNotNull(shell),
         fetches = requireNotNull(pages),
+        results = board.asOperationResults(),
     )
     install(ContentNegotiation) {
         json(
@@ -161,4 +171,16 @@ fun TaskBoard.asCommandApprovalSink(): WriteApprovalSink = WriteApprovalSink { t
 /** Strona z sieci. Pobranie rusza dopiero po zatwierdzeniu tego rekordu. */
 fun TaskBoard.asFetchApprovalSink(): WriteApprovalSink = WriteApprovalSink { title ->
     submit(title, PermissionLevel.READ, "agent.main").id
+}
+
+/** Następna wiadomość czatu oddaje wynik zatwierdzonego polecenia albo pobrania. */
+fun TaskBoard.asOperationResults(): OperationResults = object : OperationResults {
+    override fun unreported(): List<OperationResult> =
+        listUnreportedResults().map { task ->
+            OperationResult(task.id, task.operation, task.output.orEmpty())
+        }
+
+    override fun markReported(ids: List<String>) {
+        markResultsReported(ids)
+    }
 }

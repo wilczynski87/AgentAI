@@ -20,4 +20,10 @@ interface TaskBoard {
 
     /** Wynik polecenia po udanym wykonaniu. Nie zmienia stanu decyzji. */
     fun recordOutput(id: String, output: String)
+
+    /** Zatwierdzone polecenie albo pobranie, którego wynik nie trafił jeszcze do czatu. */
+    fun listUnreportedResults(): List<AgentTask>
+
+    /** Po oddaniu wyniku w czacie. Nie zmienia stanu decyzji. */
+    fun markResultsReported(ids: Collection<String>)
 }
