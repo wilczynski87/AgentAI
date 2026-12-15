@@ -2,7 +2,7 @@
 
 Jeden proces Ktor dla Karola Wilczyńskiego. Główny agent (Koog) bierze wiadomość użytkownika, woła model i oddaje odpowiedź. Domyślnie jest to Ollama. Gdy `MODEL_PROVIDER` jest puste, krótki czat i proste pytania zostają na Ollamie, a trudne zadanie dowolnego rodzaju idzie do OpenRouter (potem do OpenAI, a na końcu do Anthropic): praca wieloetapowa, narzędzia, pliki, system, zatwierdzenia, research albo długa szczegółowa odpowiedź, nie tylko kod. Ustawione `MODEL_PROVIDER` wygrywa z tą regułą. Open WebUI rozmawia z tym procesem jak z API OpenAI. Osobna strona w tym samym procesie zapisuje zgodę albo odmowę na jedną operację.
 
-Etap 1 nie uruchamia narzędzi. Ekran zatwierdzeń działa na przykładowej operacji i na endpointcie, który dopisuje kolejne.
+Jedno narzędzie Kooga, `request_approval`, dopisuje oczekujące zatwierdzenie. Nie wykonuje operacji i nie otwiera przeglądarki. Odpowiedź czatu podaje http://localhost:8080/approvals. Ekran działa też na przykładowej operacji i na endpoincie, który dopisuje kolejne.
 
 ## Wersje
 
@@ -104,7 +104,9 @@ Kontenery widzą się po nazwie usługi. Z hosta Ollama jest pod `http://localho
 
 [http://localhost:8080/approvals](http://localhost:8080/approvals)
 
-Przy starcie leży jedna przykładowa operacja („Przykładowy odczyt notatek”). Przyciski **Zatwierdź** i **Odrzuć** dotyczą tylko tej operacji. Decyzja zostaje na stronie. Nic poza zapisem się nie wykonuje.
+Przy starcie leży jedna przykładowa operacja („Przykładowy odczyt notatek”). Przyciski **Zatwierdź** i **Odrzuć** dotyczą jednej operacji. Decyzja zostaje na stronie. Nic poza zapisem się nie wykonuje.
+
+Gdy użytkownik prosi w czacie o zatwierdzenie, agent woła `request_approval`. Tytuł bierze z prośby. W odpowiedzi jest dokładnie `http://localhost:8080/approvals`. Agent nie otwiera okna przeglądarki.
 
 Nowe oczekujące dopisuje endpoint:
 
@@ -162,7 +164,7 @@ Testy kształtu API, z agentem-zaślepką:
 Trzy moduły Gradle, jeden proces:
 
 - `app` — Ktor: `/v1/chat/completions` (JSON i SSE), `/v1/models`, `/health`, strona `/approvals` i `/api/approvals`.
-- `agent` — główny agent Kooga. Domyślnie Ollama; chmura tylko dla trudnego zadania, chyba że `MODEL_PROVIDER` jest ustawione.
+- `agent` — główny agent Kooga i narzędzie `request_approval`. Domyślnie Ollama; chmura tylko dla trudnego zadania, chyba że `MODEL_PROVIDER` jest ustawione.
 - `core` — typy zadania i poziomu uprawnienia oraz interfejs tablicy decyzji.
 
 ## Tylko szew, jeszcze nie zbudowane

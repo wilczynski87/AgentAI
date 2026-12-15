@@ -46,7 +46,8 @@ internal fun renderApprovals(tasks: List<AgentTask>): String {
             <h1>Zatwierdzenia</h1>
             <p class="lead">Jedna operacja, jedna decyzja. Czat jest w Open WebUI
               (<a href="http://localhost:3000">localhost:3000</a>, model <code>agent.main</code>).
-              Ten ekran tylko zapisuje zgodę albo odmowę. Narzędzia jeszcze nie startują.</p>
+              Agent może tylko poprosić o zatwierdzenie. Ten ekran zapisuje zgodę albo odmowę
+              i niczego nie uruchamia.</p>
             <h2>Oczekujące</h2>
             $pendingHtml
             <h2>Rozstrzygnięte</h2>

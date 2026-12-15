@@ -2,6 +2,8 @@ package aiagent.app
 
 import aiagent.agent.KoogMainAgent
 import aiagent.agent.MainAgent
+import aiagent.agent.approval.ApprovalRecorder
+import aiagent.core.permission.PermissionLevel
 import aiagent.core.task.TaskBoard
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
@@ -22,13 +24,14 @@ import org.slf4j.LoggerFactory
 
 fun main() {
     val env = DotEnv.environment()
-    val agent = KoogMainAgent.fromEnvironment(env)
+    val board = InMemoryTaskBoard().withStageOneExample()
+    val agent = KoogMainAgent.fromEnvironment(env, board.asApprovalRecorder())
     val log = LoggerFactory.getLogger("aiagent.app")
     log.info("Dostawca modelu: {} ({})", agent.providerName, agent.modelId)
     agent.startupNote?.let { log.info(it) }
     val port = env("PORT")?.toIntOrNull() ?: 8080
     embeddedServer(Netty, port = port, host = "0.0.0.0") {
-        module(agent = agent)
+        module(agent = agent, board = board)
     }.start(wait = true)
 }
 
@@ -37,9 +40,10 @@ fun main() {
  * Domyślny agent woła Ollamę przez Kooga. Testy podają własną implementację [MainAgent].
  */
 fun Application.module(
-    agent: MainAgent = KoogMainAgent.fromEnvironment(),
+    agent: MainAgent? = null,
     board: TaskBoard = InMemoryTaskBoard().withStageOneExample(),
 ) {
+    val mainAgent = agent ?: KoogMainAgent.fromEnvironment(approvals = board.asApprovalRecorder())
     install(ContentNegotiation) {
         json(
             Json {
@@ -67,7 +71,12 @@ fun Application.module(
         get("/") {
             call.respondRedirect("/approvals")
         }
-        chatRoutes(agent)
+        chatRoutes(mainAgent)
         approvalRoutes(board)
     }
+}
+
+/** To samo miejsce, które czyta strona /approvals. */
+fun TaskBoard.asApprovalRecorder(): ApprovalRecorder = ApprovalRecorder { title ->
+    submit(title, PermissionLevel.READ, "agent.main")
 }

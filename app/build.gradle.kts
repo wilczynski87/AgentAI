@@ -21,6 +21,7 @@ dependencies {
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.ktor.server.test.host)
     testImplementation(libs.junit.jupiter)
+    testImplementation(libs.koog.agents)
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 
