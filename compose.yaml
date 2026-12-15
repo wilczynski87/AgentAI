@@ -23,11 +23,14 @@ services:
       ALLOWED_FILES_DIR: /workspace
       # Polecenie czeka na zatwierdzenie i rusza w kontenerze mcp-shell, nie na hoście.
       MCP_SHELL_URL: http://mcp-shell:3001/mcp
+      # Strona czeka na zatwierdzenie i jest pobierana przez kontener mcp-fetch.
+      MCP_FETCH_URL: http://mcp-fetch:3001/mcp
     volumes:
       - .:/workspace
     depends_on:
       - ollama
       - mcp-shell
+      - mcp-fetch
 
   # Gotowy serwer poleceń (mcp-server-commands) za supergateway.
   # Bez montowania projektu i bez gniazda Dockera: polecenie rusza w tym kontenerze.
@@ -63,6 +66,28 @@ services:
       timeout: 5s
       retries: 24
       start_period: 60s
+
+  # Oficjalny serwer pobierania stron (mcp-server-fetch), Streamable HTTP na /mcp.
+  # Bez montowania projektu i bez gniazda Dockera. Port nie jest publikowany na hosta.
+  mcp-fetch:
+    image: python:3.12-slim-bookworm
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3001"
+    command:
+      - sh
+      - -c
+      - pip install --no-cache-dir mcp-server-fetch==2026.12.11 && exec mcp-server-fetch --transport streamable-http --no-readability-js
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import socket; socket.create_connection(("127.0.0.1", 3001), 3).close()
+      interval: 5s
+      timeout: 5s
+      retries: 36
+      start_period: 90s
 
   open-webui:
     image: ghcr.io/open-webui/open-webui:0.14.0

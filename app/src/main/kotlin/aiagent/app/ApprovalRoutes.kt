@@ -2,6 +2,7 @@ package aiagent.app
 
 import aiagent.agent.approval.ApprovalEffect
 import aiagent.agent.filesystem.FileWriteFailed
+import aiagent.agent.mcp.FetchFailed
 import aiagent.agent.mcp.ShellCommandFailed
 import aiagent.core.permission.PermissionLevel
 import aiagent.core.task.AgentTask
@@ -113,6 +114,10 @@ private suspend fun io.ktor.server.application.ApplicationCall.decideAndRedirect
         application.environment.log.error("Zatwierdzone polecenie nie powiodło się")
         respond(HttpStatusCode.InternalServerError, "Nie udało się wykonać polecenia.")
         return
+    } catch (_: FetchFailed) {
+        application.environment.log.error("Zatwierdzone pobranie nie powiodło się")
+        respond(HttpStatusCode.InternalServerError, "Nie udało się pobrać strony.")
+        return
     }
     if (task == null) {
         respond(HttpStatusCode.NotFound, "Nie ma takiej operacji.")
@@ -136,6 +141,10 @@ private suspend fun io.ktor.server.routing.RoutingContext.respondDecision(
     } catch (_: ShellCommandFailed) {
         call.application.environment.log.error("Zatwierdzone polecenie nie powiodło się")
         call.respond(HttpStatusCode.InternalServerError, ApiMessage("Nie udało się wykonać polecenia."))
+        return
+    } catch (_: FetchFailed) {
+        call.application.environment.log.error("Zatwierdzone pobranie nie powiodło się")
+        call.respond(HttpStatusCode.InternalServerError, ApiMessage("Nie udało się pobrać strony."))
         return
     }
     if (task == null) {

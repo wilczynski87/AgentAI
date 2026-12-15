@@ -9,6 +9,8 @@ import aiagent.agent.approval.replyWithApprovalPage
 import aiagent.agent.filesystem.FilesystemTools
 import aiagent.agent.filesystem.LocalFilesystem
 import aiagent.agent.filesystem.replyWithFileText
+import aiagent.agent.mcp.FetchTools
+import aiagent.agent.mcp.PendingFetches
 import aiagent.agent.mcp.PendingShellCommands
 import aiagent.agent.mcp.ShellTools
 import aiagent.agent.router.ModelRouter
@@ -29,6 +31,7 @@ class KoogMainAgent(
     private val approvals: ApprovalRecorder,
     private val files: LocalFilesystem,
     private val commands: PendingShellCommands,
+    private val fetches: PendingFetches,
 ) : MainAgent {
     val providerName: String = router.providerName
     val modelId: String = router.modelId
@@ -53,6 +56,7 @@ class KoogMainAgent(
             onPendingWrite = { requested = true },
         )
         val shellTools = ShellTools(commands) { requested = true }
+        val fetchTools = FetchTools(fetches) { requested = true }
         val agent = AIAgent(
             promptExecutor = chosen.executor(),
             llmModel = chosen.model(),
@@ -60,6 +64,7 @@ class KoogMainAgent(
                 tools(approvalTools)
                 tools(filesystemTools)
                 tools(shellTools)
+                tools(fetchTools)
             },
             systemPrompt = SYSTEM_PROMPT,
             id = "main",
@@ -80,7 +85,9 @@ class KoogMainAgent(
                 "Masz run_command. Użyj go, gdy użytkownik prosi o polecenie albo terminal. " +
                 "Każde polecenie tworzy jedno oczekujące zatwierdzenie i nie startuje wcześniej. " +
                 "Polecenie działa w kontenerze, nie na hoście. " +
-                "Nie mów, że zapis albo polecenie już się wykonało, i nie otwieraj przeglądarki. " +
+                "Masz fetch_url. Użyj go, gdy użytkownik prosi o stronę, adres albo treść z sieci. " +
+                "Każde pobranie tworzy jedno oczekujące zatwierdzenie i nie startuje wcześniej. " +
+                "Nie mów, że zapis, polecenie albo strona już się wykonały, i nie otwieraj przeglądarki. " +
                 "Gdy narzędzie zwróci adres http://localhost:8080/approvals, " +
                 "wklej go w odpowiedzi dokładnie w tej postaci. " +
                 "Gdy narzędzie odmówi ścieżki, powiedz o odmowie i nie wymyślaj treści pliku."
@@ -90,6 +97,7 @@ class KoogMainAgent(
             approvals: ApprovalRecorder,
             files: LocalFilesystem,
             commands: PendingShellCommands,
-        ): KoogMainAgent = KoogMainAgent(modelRouter(env), approvals, files, commands)
+            fetches: PendingFetches,
+        ): KoogMainAgent = KoogMainAgent(modelRouter(env), approvals, files, commands, fetches)
     }
 }

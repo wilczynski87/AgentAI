@@ -7,7 +7,9 @@ import aiagent.agent.approval.ApprovalEffect
 import aiagent.agent.filesystem.LocalFilesystem
 import aiagent.agent.filesystem.WriteApprovalSink
 import aiagent.agent.filesystem.allowedFilesRoot
+import aiagent.agent.mcp.PendingFetches
 import aiagent.agent.mcp.PendingShellCommands
+import aiagent.agent.mcp.pageFetcher
 import aiagent.agent.mcp.shellRunner
 import aiagent.core.permission.PermissionLevel
 import aiagent.core.task.TaskBoard
@@ -33,7 +35,8 @@ fun main() {
     val board = InMemoryTaskBoard().withStageOneExample()
     val files = LocalFilesystem(allowedFilesRoot(env), board.asWriteApprovalSink())
     val commands = pendingCommands(env, board)
-    val agent = KoogMainAgent.fromEnvironment(env, board.asApprovalRecorder(), files, commands)
+    val fetches = pendingFetches(env, board)
+    val agent = KoogMainAgent.fromEnvironment(env, board.asApprovalRecorder(), files, commands, fetches)
     val log = LoggerFactory.getLogger("aiagent.app")
     log.info("Dostawca modelu: {} ({})", agent.providerName, agent.modelId)
     log.info("Katalog plików: {}", files.sourceId)
@@ -44,10 +47,17 @@ fun main() {
             "Klient MCP shell jest ustawiony"
         },
     )
+    log.info(
+        if (env("MCP_FETCH_URL")?.trim().isNullOrEmpty()) {
+            "Klient MCP fetch nie jest ustawiony"
+        } else {
+            "Klient MCP fetch jest ustawiony"
+        },
+    )
     agent.startupNote?.let { log.info(it) }
     val port = env("PORT")?.toIntOrNull() ?: 8080
     embeddedServer(Netty, port = port, host = "0.0.0.0") {
-        module(agent = agent, board = board, files = files, commands = commands)
+        module(agent = agent, board = board, files = files, commands = commands, fetches = fetches)
     }.start(wait = true)
 }
 
@@ -60,6 +70,7 @@ fun Application.module(
     board: TaskBoard = InMemoryTaskBoard().withStageOneExample(),
     files: LocalFilesystem? = null,
     commands: PendingShellCommands? = null,
+    fetches: PendingFetches? = null,
 ) {
     val filesystem = files ?: if (agent == null) {
         LocalFilesystem(allowedFilesRoot({ name -> System.getenv(name) }), board.asWriteApprovalSink())
@@ -71,10 +82,16 @@ fun Application.module(
     } else {
         null
     }
+    val pages = fetches ?: if (agent == null) {
+        pendingFetches({ name -> System.getenv(name) }, board)
+    } else {
+        null
+    }
     val mainAgent = agent ?: KoogMainAgent.fromEnvironment(
         approvals = board.asApprovalRecorder(),
         files = requireNotNull(filesystem),
         commands = requireNotNull(shell),
+        fetches = requireNotNull(pages),
     )
     install(ContentNegotiation) {
         json(
@@ -104,9 +121,18 @@ fun Application.module(
             call.respondRedirect("/approvals")
         }
         chatRoutes(mainAgent)
-        approvalRoutes(board, listOfNotNull<ApprovalEffect>(filesystem, shell))
+        approvalRoutes(board, listOfNotNull<ApprovalEffect>(filesystem, shell, pages))
     }
 }
+
+private fun pendingFetches(
+    env: (String) -> String?,
+    board: TaskBoard,
+): PendingFetches = PendingFetches(
+    fetcher = pageFetcher(env),
+    approvals = board.asFetchApprovalSink(),
+    onOutput = { id, output -> board.recordOutput(id, output) },
+)
 
 private fun pendingCommands(
     env: (String) -> String?,
@@ -130,4 +156,9 @@ fun TaskBoard.asWriteApprovalSink(): WriteApprovalSink = WriteApprovalSink { tit
 /** Polecenie. Proces rusza dopiero po zatwierdzeniu tego rekordu, w kontenerze. */
 fun TaskBoard.asCommandApprovalSink(): WriteApprovalSink = WriteApprovalSink { title ->
     submit(title, PermissionLevel.EXECUTE, "agent.main").id
+}
+
+/** Strona z sieci. Pobranie rusza dopiero po zatwierdzeniu tego rekordu. */
+fun TaskBoard.asFetchApprovalSink(): WriteApprovalSink = WriteApprovalSink { title ->
+    submit(title, PermissionLevel.READ, "agent.main").id
 }
