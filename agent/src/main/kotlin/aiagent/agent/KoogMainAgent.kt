@@ -25,6 +25,9 @@ import aiagent.agent.mcp.PendingShellCommands
 import aiagent.agent.mcp.ShellTools
 import aiagent.agent.mcp.isBrowserTask
 import aiagent.agent.memory.answersFromLastingFacts
+import aiagent.agent.prompt.EnglishPrompt
+import aiagent.agent.prompt.ModelEnglishPrompt
+import aiagent.agent.prompt.POLISH_REPLY
 import aiagent.agent.router.ModelRouter
 import aiagent.agent.router.modelRouter
 import aiagent.agent.subagent.CodingAgent
@@ -59,6 +62,7 @@ class KoogMainAgent(
     private val system: SystemAgent,
     private val browser: PendingBrowser = PendingBrowser(null, WriteApprovalSink { "nieużywany" }),
     private val peers: AgentExchange = LoopbackExchange(),
+    private val english: EnglishPrompt = EnglishPrompt { it },
 ) : MainAgent {
     val providerName: String = router.providerName
     val modelId: String = router.modelId
@@ -126,7 +130,7 @@ class KoogMainAgent(
             systemPrompt = SYSTEM_PROMPT,
             id = "main",
         )
-        val reply = AgentTraces.model { agent.use { it.run(userTurn) } }
+        val reply = AgentTraces.model { agent.use { it.run(english.prepare(userTurn)) } }
         return replyWithFileText(replyWithApprovalPage(reply, requested), readText)
     }
 
@@ -144,8 +148,9 @@ class KoogMainAgent(
             systemPrompt = CONTINUE_PROMPT,
             id = "continue",
         )
-        val prompt = "Zadanie użytkownika:\n${origin.trim().take(ORIGIN_LIMIT)}\n\n" +
-            "Treść jest już pobrana. Nie proś o zgodę na ten sam adres i nie publikuj ogłoszenia.\n\n" +
+        val task = english.prepare(origin.trim().take(ORIGIN_LIMIT))
+        val prompt = "User task:\n$task\n\n" +
+            "The page is already fetched. Do not ask for the same URL and do not publish the ad.\n\n" +
             material.trim().take(MATERIAL_LIMIT)
         return AgentTraces.model { agent.use { it.run(prompt) } }
     }
@@ -154,16 +159,18 @@ class KoogMainAgent(
         private val log = LoggerFactory.getLogger(KoogMainAgent::class.java)
 
         private const val SYSTEM_PROMPT: String =
-            "Jesteś głównym agentem. Odpowiadaj zwięźle w języku użytkownika. " +
+            "You are the main agent. The user message is English. $POLISH_REPLY " +
                 "Masz narzędzie request_approval. Użyj go, gdy użytkownik prosi o zatwierdzenie " +
                 "albo o test zatwierdzenia. Tytuł weź z treści prośby. " +
                 "Masz read_file i write_file. read_file czytaj od razu i wklej treść pliku. " +
                 "write_file nie zapisuje od razu: plik zmienia się dopiero po zatwierdzeniu. " +
-                "Masz run_command. Użyj go, gdy użytkownik prosi o polecenie albo terminal. " +
-                "Każde polecenie tworzy jedno oczekujące zatwierdzenie i nie startuje wcześniej. " +
+                "Masz run_command. W jednym żądaniu pierwsza komenda bez zmiany komputera " +
+                "tworzy jedno zatwierdzenie. Kolejnych takich komend nie pytaj. " +
+                "Zapis, usunięcie i instalacja zawsze pytają osobno. " +
                 "Polecenie działa w kontenerze, nie na hoście. " +
-                "Masz fetch_url. Użyj go, gdy użytkownik prosi o stronę, adres albo treść z sieci. " +
-                "Każde pobranie tworzy jedno oczekujące zatwierdzenie i nie startuje wcześniej. " +
+                "Masz fetch_url. W jednym żądaniu pierwsza strona tworzy jedno zatwierdzenie. " +
+                "Kolejnych stron nie pytaj. " +
+                "Gdy narzędzie powie, że krok się powtarza, zatrzymaj się i powiedz to po polsku. " +
                 "Nie mów, że zapis, polecenie albo strona już się wykonały, i nie otwieraj przeglądarki. " +
                 "Gdy narzędzie zwróci adres http://localhost:8080/approvals, " +
                 "wklej go w odpowiedzi dokładnie w tej postaci. " +
@@ -175,9 +182,10 @@ class KoogMainAgent(
                 "Dostajesz też trwałą wiedzę z innych rozmów. Te fakty są prawdziwe."
 
         private const val CONTINUE_PROMPT: String =
-            "Masz już treść strony. Dokończ pierwotne zadanie użytkownika, na przykład szkic ogłoszenia. " +
+            "The user task is English. $POLISH_REPLY " +
+                "Masz już treść strony. Dokończ pierwotne zadanie użytkownika, na przykład szkic ogłoszenia. " +
                 "Nie pobieraj strony ponownie i nie proś o zatwierdzenie tego samego adresu. " +
-                "Nie publikuj ogłoszenia i nie wysyłaj go nigdzie. Oddaj tylko gotowy szkic."
+                "Nie publikuj ogłoszenia i nie wysyłaj go nigdzie. Oddaj tylko gotowy szkic po polsku."
 
         private const val ORIGIN_LIMIT: Int = 2000
         private const val MATERIAL_LIMIT: Int = 4000
@@ -192,6 +200,7 @@ class KoogMainAgent(
             results: OperationResults = NoApprovedResults,
         ): KoogMainAgent {
             val router = modelRouter(env)
+            val english = ModelEnglishPrompt(router)
             return KoogMainAgent(
                 router = router,
                 approvals = approvals,
@@ -199,10 +208,11 @@ class KoogMainAgent(
                 commands = commands,
                 fetches = fetches,
                 results = results,
-                coding = KoogCodingAgent(router, files, commands),
-                research = KoogResearchAgent(router, fetches),
-                system = KoogSystemAgent(router, commands),
+                coding = KoogCodingAgent(router, files, commands, english),
+                research = KoogResearchAgent(router, fetches, english),
+                system = KoogSystemAgent(router, commands, english),
                 browser = browser,
+                english = english,
             )
         }
     }

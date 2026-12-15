@@ -1,6 +1,8 @@
 package aiagent.agent.filesystem
 
 import aiagent.agent.approval.ApprovalEffect
+import aiagent.agent.approval.REPEATED_STEP
+import aiagent.agent.approval.RequestPermit
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.charset.StandardCharsets
@@ -33,6 +35,7 @@ class LocalFilesystem(
     private val approvals: WriteApprovalSink,
     private val outsideReads: WriteApprovalSink = approvals,
     private val onOutput: (id: String, output: String) -> Unit = { _, _ -> },
+    private val permit: RequestPermit? = null,
 ) : FilesystemGateway, ApprovalEffect {
     private val root: Path = root.toAbsolutePath().normalize()
     private val pending = LinkedHashMap<String, Staged>()
@@ -111,6 +114,10 @@ class LocalFilesystem(
         } catch (_: FileRefused) {
             return FileOutcome.Refused(INVALID)
         }
+        if (permit?.repeated("write:$relative") == true) {
+            log.info("write_file zatrzymał powtórzony krok")
+            return FileOutcome.Refused(REPEATED_STEP)
+        }
         val id = approvals.record("Zapis pliku ${relative.take(TITLE_LIMIT)}")
         synchronized(gate) { pending[id] = Staged.InsideWrite(relative, content) }
         log.info("write_file czeka na zatwierdzenie")
@@ -118,14 +125,24 @@ class LocalFilesystem(
     }
 
     private fun stageOutsideWrite(target: Path, content: String): FileOutcome {
-        val id = approvals.record("Zapis poza katalogiem ${target.toString().take(TITLE_LIMIT)}")
+        val step = target.toString().take(TITLE_LIMIT)
+        if (permit?.repeated("write-outside:$step") == true) {
+            log.info("write_file zatrzymał powtórzony krok")
+            return FileOutcome.Refused(REPEATED_STEP)
+        }
+        val id = approvals.record("Zapis poza katalogiem $step")
         synchronized(gate) { pending[id] = Staged.OutsideWrite(target, content) }
         log.info("write_file czeka na zatwierdzenie zapisu poza katalogiem")
         return pendingWriteMessage()
     }
 
     private fun stageOutsideRead(target: Path): FileOutcome {
-        val id = outsideReads.record("Odczyt poza katalogiem ${target.toString().take(TITLE_LIMIT)}")
+        val step = target.toString().take(TITLE_LIMIT)
+        if (permit?.repeated("read-outside:$step") == true) {
+            log.info("read_file zatrzymał powtórzony krok")
+            return FileOutcome.Refused(REPEATED_STEP)
+        }
+        val id = outsideReads.record("Odczyt poza katalogiem $step")
         synchronized(gate) { pending[id] = Staged.OutsideRead(target) }
         log.info("read_file czeka na zatwierdzenie odczytu poza katalogiem")
         return FileOutcome.PendingRead(

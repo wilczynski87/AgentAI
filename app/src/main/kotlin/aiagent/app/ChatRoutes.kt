@@ -1,6 +1,7 @@
 package aiagent.app
 
 import aiagent.agent.MainAgent
+import aiagent.agent.approval.CurrentRequest
 import aiagent.agent.memory.ChatTurn
 import aiagent.agent.memory.ConversationMemory
 import aiagent.agent.memory.NoConversationMemory
@@ -97,7 +98,10 @@ internal fun Routing.chatRoutes(
             val latestUser = turns.lastOrNull { it.role.equals("user", ignoreCase = true) }?.content.orEmpty()
             val due = reminders.claim(conversationId)
             val reply = try {
-                withContext(BoundConversation(conversationId, latestUser)) {
+                withContext(
+                    BoundConversation(conversationId, latestUser) +
+                        CurrentRequest(conversationId + ":" + UUID.randomUUID()),
+                ) {
                     when {
                         due != null -> due
                         isReminderAsk(latestUser) -> {

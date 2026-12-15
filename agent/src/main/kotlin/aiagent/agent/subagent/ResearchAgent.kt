@@ -7,6 +7,8 @@ import aiagent.agent.approval.replyWithApprovalPage
 import aiagent.agent.mcp.FetchTools
 import aiagent.agent.mcp.PendingFetches
 import aiagent.agent.mcp.isBrowserTask
+import aiagent.agent.prompt.EnglishPrompt
+import aiagent.agent.prompt.POLISH_REPLY
 import aiagent.agent.router.ModelRouter
 import aiagent.agent.trace.AgentTraces
 import org.slf4j.LoggerFactory
@@ -22,6 +24,7 @@ interface ResearchAgent : SubAgent {
 class KoogResearchAgent(
     private val router: ModelRouter,
     private val fetches: PendingFetches,
+    private val english: EnglishPrompt = EnglishPrompt { it },
 ) : ResearchAgent {
     override suspend fun handle(task: String): String {
         val url = explicitLookup(task)
@@ -41,16 +44,17 @@ class KoogResearchAgent(
             systemPrompt = SYSTEM_PROMPT,
             id = "research",
         )
-        val reply = AgentTraces.model { agent.use { it.run(task) } }
+        val reply = AgentTraces.model { agent.use { it.run(english.prepare(task)) } }
         return replyWithApprovalPage(reply, requested)
     }
 
     private companion object {
         private val log = LoggerFactory.getLogger(KoogResearchAgent::class.java)
         private const val SYSTEM_PROMPT: String =
-            "Jesteś agentem research. Szukasz informacji przez fetch_url. " +
-                "Każdy adres tworzy jedno oczekujące zatwierdzenie i nie jest pobierany wcześniej. " +
-                "Nie mów, że strona już została pobrana."
+            "You are the research agent. The user message is English. $POLISH_REPLY " +
+                "Szukasz informacji przez fetch_url. " +
+                "W jednym żądaniu użytkownika pierwsza strona czeka na jedną zgodę. " +
+                "Kolejnych stron nie pytaj. Gdy narzędzie powie, że krok się powtarza, zatrzymaj się i powiedz to."
     }
 }
 

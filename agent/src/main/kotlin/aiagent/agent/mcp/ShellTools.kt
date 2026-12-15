@@ -12,15 +12,18 @@ class ShellTools(
 ) : ToolSet {
     @Tool("run_command")
     @LLMDescription(
-        "Prosi o jedno polecenie powłoki. Nie uruchamia go. " +
-            "Tworzy jedno oczekujące zatwierdzenie. Polecenie rusza w kontenerze dopiero po zatwierdzeniu, nie na hoście.",
+        "Prosi o polecenie powłoki. W jednym żądaniu pierwsza komenda bez zmiany komputera " +
+            "tworzy jedno zatwierdzenie. Kolejnych takich komend nie pytaj drugi raz. " +
+            "Zapis, usunięcie i instalacja zawsze pytają osobno. " +
+            "Gdy narzędzie powie, że krok się powtarza, zatrzymaj się. " +
+            "Polecenie rusza w kontenerze, nie na hoście.",
     )
-    fun runCommand(
+    suspend fun runCommand(
         @LLMDescription("Jedna linia powłoki, na przykład echo ok.")
         command: String,
-    ): String = AgentTraces.tool("run_command") {
-        val message = commands.stage(command)
-        if (!message.startsWith("Odmowa:")) onPending()
+    ): String = AgentTraces.toolCall("run_command") {
+        val message = commands.resolve(command)
+        if (message.contains("Czeka na zatwierdzenie")) onPending()
         message
     }
 }

@@ -4,6 +4,7 @@ import aiagent.agent.KoogMainAgent
 import aiagent.agent.MainAgent
 import aiagent.agent.approval.ApprovalRecorder
 import aiagent.agent.approval.ApprovalEffect
+import aiagent.agent.approval.RequestPermit
 import aiagent.agent.approval.OperationResult
 import aiagent.agent.approval.OperationResults
 import aiagent.agent.filesystem.LocalFilesystem
@@ -54,9 +55,10 @@ fun main() {
     val env = DotEnv.environment()
     AgentTraces.install(env)
     val board = InMemoryTaskBoard().withStageOneExample()
-    val files = projectFilesystem(allowedFilesRoot(env), board)
-    val commands = pendingCommands(env, board)
-    val fetches = pendingFetches(env, board)
+    val permit = RequestPermit()
+    val files = projectFilesystem(allowedFilesRoot(env), board, permit)
+    val commands = pendingCommands(env, board, permit)
+    val fetches = pendingFetches(env, board, permit)
     val browser = pendingBrowser(env, board)
     val memory = conversationMemory(env)
     val agent = KoogMainAgent.fromEnvironment(
@@ -124,18 +126,19 @@ fun Application.module(
     reminders: ReminderScheduler? = null,
     continuation: TaskContinuation? = null,
 ) {
+    val permit = RequestPermit()
     val filesystem = files ?: if (agent == null) {
-        projectFilesystem(allowedFilesRoot({ name -> System.getenv(name) }), board)
+        projectFilesystem(allowedFilesRoot({ name -> System.getenv(name) }), board, permit)
     } else {
         null
     }
     val shell = commands ?: if (agent == null) {
-        pendingCommands({ name -> System.getenv(name) }, board)
+        pendingCommands({ name -> System.getenv(name) }, board, permit)
     } else {
         null
     }
     val pages = fetches ?: if (agent == null) {
-        pendingFetches({ name -> System.getenv(name) }, board)
+        pendingFetches({ name -> System.getenv(name) }, board, permit)
     } else {
         null
     }
@@ -233,19 +236,23 @@ private fun pendingBrowser(
 private fun pendingFetches(
     env: (String) -> String?,
     board: TaskBoard,
+    permit: RequestPermit,
 ): PendingFetches = PendingFetches(
     fetcher = pageFetcher(env),
     approvals = board.asFetchApprovalSink(),
     onOutput = { id, output -> board.recordOutput(id, output) },
+    permit = permit,
 )
 
 private fun pendingCommands(
     env: (String) -> String?,
     board: TaskBoard,
+    permit: RequestPermit,
 ): PendingShellCommands = PendingShellCommands(
     runner = shellRunner(env),
     approvals = board.asCommandApprovalSink(),
     onOutput = { id, output -> board.recordOutput(id, output) },
+    permit = permit,
 )
 
 /** To samo miejsce, które czyta strona /approvals. Sama prośba niczego nie wykonuje. */
@@ -264,11 +271,16 @@ fun TaskBoard.asWriteApprovalSink(): WriteApprovalSink = WriteApprovalSink { tit
 }
 
 /** Katalog projektu oraz odczyty poza nim. Odczyt w środku jest od razu. */
-fun projectFilesystem(root: java.nio.file.Path, board: TaskBoard): LocalFilesystem = LocalFilesystem(
+fun projectFilesystem(
+    root: java.nio.file.Path,
+    board: TaskBoard,
+    permit: RequestPermit? = null,
+): LocalFilesystem = LocalFilesystem(
     root,
     board.asWriteApprovalSink(),
     board.asReadApprovalSink(),
     onOutput = { id, output -> board.recordOutput(id, output) },
+    permit = permit,
 )
 
 /** Polecenie. Proces rusza dopiero po zatwierdzeniu tego rekordu, w kontenerze. */

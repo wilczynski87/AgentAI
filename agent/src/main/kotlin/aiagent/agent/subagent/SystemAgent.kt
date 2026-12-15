@@ -6,6 +6,8 @@ import ai.koog.utils.io.use
 import aiagent.agent.approval.replyWithApprovalPage
 import aiagent.agent.mcp.PendingShellCommands
 import aiagent.agent.mcp.ShellTools
+import aiagent.agent.prompt.EnglishPrompt
+import aiagent.agent.prompt.POLISH_REPLY
 import aiagent.agent.router.ModelRouter
 import aiagent.agent.trace.AgentTraces
 import org.slf4j.LoggerFactory
@@ -24,13 +26,14 @@ interface SystemAgent : SubAgent {
 class KoogSystemAgent(
     private val router: ModelRouter,
     private val commands: PendingShellCommands,
+    private val english: EnglishPrompt = EnglishPrompt { it },
 ) : SystemAgent {
     override suspend fun handle(task: String): String {
         val command = explicitCommand(task)
         if (command != null) {
             log.info("Agent system przygotowuje polecenie")
             val message = ShellTools(commands).runCommand(command)
-            return replyWithApprovalPage(message, !message.startsWith("Odmowa:"))
+            return replyWithApprovalPage(message, message.contains("Czeka na zatwierdzenie"))
         }
         log.info("Agent system bierze zadanie")
         var requested = false
@@ -43,17 +46,19 @@ class KoogSystemAgent(
             systemPrompt = SYSTEM_PROMPT,
             id = "system",
         )
-        val reply = AgentTraces.model { agent.use { it.run(task) } }
+        val reply = AgentTraces.model { agent.use { it.run(english.prepare(task)) } }
         return replyWithApprovalPage(reply, requested)
     }
 
     private companion object {
         private val log = LoggerFactory.getLogger(KoogSystemAgent::class.java)
         private const val SYSTEM_PROMPT: String =
-            "Jesteś agentem systemu. Odpowiadasz na pytania o terminal, zasoby i Dockera. " +
-                "run_command tylko prosi o jedno polecenie. Nie uruchamia go. " +
-                "Polecenie rusza w kontenerze dopiero po zatwierdzeniu, nie na hoście. " +
-                "Nie mów, że polecenie już się wykonało."
+            "You are the system agent. The user message is English. $POLISH_REPLY " +
+                "Odpowiadasz na pytania o terminal, zasoby i Dockera. " +
+                "W jednym żądaniu użytkownika pierwsza komenda bez zmiany komputera czeka na jedną zgodę. " +
+                "Kolejnych takich komend nie pytaj. Zapis, usunięcie i instalacja zawsze pytają osobno. " +
+                "Gdy narzędzie powie, że krok się powtarza, zatrzymaj się i powiedz to. " +
+                "Polecenie rusza w kontenerze dopiero po zatwierdzeniu, nie na hoście."
     }
 }
 

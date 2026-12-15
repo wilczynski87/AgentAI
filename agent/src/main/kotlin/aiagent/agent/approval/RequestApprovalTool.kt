@@ -15,23 +15,30 @@ class RequestApprovalTools(
     private val recorder: ApprovalRecorder,
     private val fallbackTitle: String,
 ) : ToolSet {
-    private var recorded = false
+    private var recordedTitle: String? = null
 
     @Tool("request_approval")
     @LLMDescription(
         "Zapisuje jedno oczekujące zatwierdzenie. Nie otwiera przeglądarki i niczego nie wykonuje. " +
-            "Zwraca adres strony, który trzeba podać użytkownikowi dosłownie.",
+            "Zwraca adres strony, który trzeba podać użytkownikowi dosłownie. " +
+            "Ten sam tytuł drugi raz zatrzymuje się.",
     )
     fun requestApproval(
         @LLMDescription("Tytuł operacji wzięty z prośby użytkownika, bez dopisywania nowych faktów.")
         title: String,
     ): String = AgentTraces.tool("request_approval") {
-        if (!recorded) {
-            recorder.recordPending(approvalTitle(title, fallbackTitle))
-            recorded = true
+        val chosen = approvalTitle(title, fallbackTitle)
+        val previous = recordedTitle
+        if (previous == chosen) {
+            "To samo zatwierdzenie się powtarza. Zatrzymuję się."
+        } else {
+            if (previous == null) {
+                recorder.recordPending(chosen)
+                recordedTitle = chosen
+            }
+            "Zapisano jedno oczekujące zatwierdzenie. Nie otwieram przeglądarki. " +
+                "Podaj użytkownikowi dokładnie ten adres: $APPROVALS_PAGE_URL"
         }
-        "Zapisano jedno oczekujące zatwierdzenie. Nie otwieram przeglądarki. " +
-            "Podaj użytkownikowi dokładnie ten adres: $APPROVALS_PAGE_URL"
     }
 }
 

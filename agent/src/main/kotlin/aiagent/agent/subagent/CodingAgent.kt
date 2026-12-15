@@ -9,6 +9,8 @@ import aiagent.agent.filesystem.LocalFilesystem
 import aiagent.agent.filesystem.replyWithFileText
 import aiagent.agent.mcp.PendingShellCommands
 import aiagent.agent.mcp.ShellTools
+import aiagent.agent.prompt.EnglishPrompt
+import aiagent.agent.prompt.POLISH_REPLY
 import aiagent.agent.router.ModelRouter
 import aiagent.agent.trace.AgentTraces
 import org.slf4j.LoggerFactory
@@ -25,6 +27,7 @@ class KoogCodingAgent(
     private val router: ModelRouter,
     private val files: LocalFilesystem,
     private val commands: PendingShellCommands,
+    private val english: EnglishPrompt = EnglishPrompt { it },
 ) : CodingAgent {
     override suspend fun handle(task: String): String {
         val explicit = explicitFileWrite(task)
@@ -55,14 +58,15 @@ class KoogCodingAgent(
             systemPrompt = SYSTEM_PROMPT,
             id = "coding",
         )
-        val reply = AgentTraces.model { agent.use { it.run(task) } }
+        val reply = AgentTraces.model { agent.use { it.run(english.prepare(task)) } }
         return replyWithFileText(replyWithApprovalPage(reply, requested), readText)
     }
 
     private companion object {
         private val log = LoggerFactory.getLogger(KoogCodingAgent::class.java)
         private const val SYSTEM_PROMPT: String =
-            "Jesteś agentem kodu. Odczyt w katalogu projektu jest od razu. " +
+            "You are the coding agent. The user message is English. $POLISH_REPLY " +
+                "Odczyt w katalogu projektu jest od razu. " +
                 "Zapis w katalogu oraz odczyt i zapis poza nim tylko proszą o zatwierdzenie " +
                 "i nic nie zmieniają wcześniej. run_command też tylko prosi o zatwierdzenie. " +
                 "Nie mów, że zapis, odczyt poza katalogiem albo polecenie już się wykonały."
