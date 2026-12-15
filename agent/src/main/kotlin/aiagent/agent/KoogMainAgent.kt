@@ -4,6 +4,7 @@ import ai.koog.agents.core.agent.AIAgent
 import ai.koog.utils.io.use
 import aiagent.agent.router.ModelRouter
 import aiagent.agent.router.modelRouter
+import org.slf4j.LoggerFactory
 
 /**
  * Główny agent. Jawne `MODEL_PROVIDER` idzie do jednego klienta.
@@ -23,6 +24,7 @@ class KoogMainAgent(
 
     override suspend fun reply(userTurn: String): String {
         val chosen = router.forTurn(userTurn)
+        log.info("Wybrany dostawca: {}", chosen.providerName)
         val agent = AIAgent(
             promptExecutor = chosen.executor(),
             llmModel = chosen.model(),
@@ -33,6 +35,8 @@ class KoogMainAgent(
     }
 
     companion object {
+        private val log = LoggerFactory.getLogger(KoogMainAgent::class.java)
+
         private const val SYSTEM_PROMPT: String =
             "Jesteś głównym agentem. Odpowiadaj zwięźle w języku użytkownika."
 

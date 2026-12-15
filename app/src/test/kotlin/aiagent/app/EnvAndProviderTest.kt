@@ -137,7 +137,6 @@ class EnvAndProviderTest {
             "Cześć, co u Ciebie?",
             "Jaka jest stolica Francji?",
             "Napisz funkcję, która dodaje dwie liczby.",
-            "Co robią ChatRoutes.kt i ModelSelection.kt?",
             "Lubię długie spacery po Warszawie. ".repeat(40),
         ).forEach { turn ->
             assertFalse(taskNeedsCloudModel(turn))
@@ -163,6 +162,14 @@ class EnvAndProviderTest {
             "Zaimplementuj cały moduł pamięci.",
             "Zaimplementuj walidację.\n```kotlin\nfun valid(x: String) = x.isNotBlank()\n```\n" +
                 "Dopisz testy jednostkowe i obsługę błędów. ".repeat(30),
+            "Zrób to po kolei, najpierw sprawdź, potem podsumuj.",
+            "Użyj narzędzi MCP.",
+            "Odczytaj plik notatek.",
+            "Co robią ChatRoutes.kt i ModelSelection.kt?",
+            "Sprawdź stan systemu.",
+            "Pokaż oczekujące zatwierdzenia.",
+            "Zbadaj temat i podaj źródła.",
+            "Opisz szczegółowo, jak działa pamięć.",
         )
         turns.forEach { turn ->
             assertTrue(taskNeedsCloudModel(turn))

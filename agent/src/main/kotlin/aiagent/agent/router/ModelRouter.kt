@@ -41,7 +41,7 @@ class DifficultyModelRouter(
     override val modelId: String = local.modelId
     override val startupNote: String? = cloud?.let {
         "MODEL_PROVIDER nie jest ustawione. Krótki czat i proste pytania zostają na Ollamie. " +
-            "Długie zadanie programistyczne, zmiana wielu plików albo duże zadanie idzie do ${it.providerName}."
+            "Trudne zadanie, także poza kodem, idzie do ${it.providerName}."
     }
 
     override fun forTurn(userTurn: String): ModelRouter =
