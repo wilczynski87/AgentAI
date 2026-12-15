@@ -3,6 +3,7 @@ package aiagent.agent.mcp
 import ai.koog.agents.core.tools.annotations.LLMDescription
 import ai.koog.agents.core.tools.annotations.Tool
 import ai.koog.agents.core.tools.reflect.ToolSet
+import aiagent.agent.trace.AgentTraces
 
 /** Jedno polecenie, jedno oczekujące zatwierdzenie. Samo narzędzie niczego nie uruchamia. */
 class ShellTools(
@@ -17,9 +18,9 @@ class ShellTools(
     fun runCommand(
         @LLMDescription("Jedna linia powłoki, na przykład echo ok.")
         command: String,
-    ): String {
+    ): String = AgentTraces.tool("run_command") {
         val message = commands.stage(command)
         if (!message.startsWith("Odmowa:")) onPending()
-        return message
+        message
     }
 }

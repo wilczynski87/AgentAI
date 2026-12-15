@@ -10,6 +10,7 @@ import aiagent.agent.filesystem.replyWithFileText
 import aiagent.agent.mcp.PendingShellCommands
 import aiagent.agent.mcp.ShellTools
 import aiagent.agent.router.ModelRouter
+import aiagent.agent.trace.AgentTraces
 import org.slf4j.LoggerFactory
 
 /** Agent kodu w tym samym procesie. Odczyt jest wolny. Zapis i polecenie czekają na jedną zgodę. */
@@ -53,7 +54,7 @@ class KoogCodingAgent(
             systemPrompt = SYSTEM_PROMPT,
             id = "coding",
         )
-        val reply = agent.use { it.run(task) }
+        val reply = AgentTraces.model { agent.use { it.run(task) } }
         return replyWithFileText(replyWithApprovalPage(reply, requested), readText)
     }
 

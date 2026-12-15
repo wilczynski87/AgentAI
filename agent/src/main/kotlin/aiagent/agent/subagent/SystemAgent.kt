@@ -7,6 +7,7 @@ import aiagent.agent.approval.replyWithApprovalPage
 import aiagent.agent.mcp.PendingShellCommands
 import aiagent.agent.mcp.ShellTools
 import aiagent.agent.router.ModelRouter
+import aiagent.agent.trace.AgentTraces
 import org.slf4j.LoggerFactory
 
 /**
@@ -42,7 +43,7 @@ class KoogSystemAgent(
             systemPrompt = SYSTEM_PROMPT,
             id = "system",
         )
-        val reply = agent.use { it.run(task) }
+        val reply = AgentTraces.model { agent.use { it.run(task) } }
         return replyWithApprovalPage(reply, requested)
     }
 

@@ -9,4 +9,8 @@ dependencies {
     implementation(libs.koog.agents)
     implementation(libs.kotlin.sdk)
     implementation(libs.ktor.client.cio)
+    implementation(libs.otel.sdk)
+    implementation(libs.otel.autoconfigure)
+    implementation(libs.otel.exporter.logging)
+    implementation(libs.otel.exporter.otlp)
 }

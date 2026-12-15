@@ -2,6 +2,7 @@ package aiagent.app
 
 import aiagent.agent.approval.ApprovalEffect
 import aiagent.agent.filesystem.FileWriteFailed
+import aiagent.agent.trace.AgentTraces
 import aiagent.agent.mcp.BrowserFailed
 import aiagent.agent.mcp.FetchFailed
 import aiagent.agent.mcp.ShellCommandFailed
@@ -171,14 +172,17 @@ internal suspend fun applyApprovalDecision(
 ): AgentTask? {
     if (id == null) return null
     val current = board.list().firstOrNull { it.id == id } ?: return null
-    if (current.state == TaskState.PENDING_APPROVAL) {
+    if (current.state != TaskState.PENDING_APPROVAL) {
+        return board.decide(id, approved)
+    }
+    return AgentTraces.approval(approved) {
         if (approved) {
             for (effect in effects) effect.commit(id)
         } else {
             effects.forEach { it.discard(id) }
         }
+        board.decide(id, approved)
     }
-    return board.decide(id, approved)
 }
 
 private fun AgentTask.toResponse(): ApprovalResponse = ApprovalResponse(

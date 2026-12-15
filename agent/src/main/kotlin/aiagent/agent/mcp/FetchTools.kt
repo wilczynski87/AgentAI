@@ -3,6 +3,7 @@ package aiagent.agent.mcp
 import ai.koog.agents.core.tools.annotations.LLMDescription
 import ai.koog.agents.core.tools.annotations.Tool
 import ai.koog.agents.core.tools.reflect.ToolSet
+import aiagent.agent.trace.AgentTraces
 
 /** Jedno pobranie, jedno oczekujące zatwierdzenie. Samo narzędzie nie wychodzi do sieci. */
 class FetchTools(
@@ -17,9 +18,9 @@ class FetchTools(
     fun fetchUrl(
         @LLMDescription("Pełny adres http albo https, na przykład https://example.com")
         url: String,
-    ): String {
+    ): String = AgentTraces.tool("fetch_url") {
         val message = fetches.stage(url)
         if (!message.startsWith("Odmowa:")) onPending()
-        return message
+        message
     }
 }

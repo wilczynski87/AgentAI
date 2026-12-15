@@ -8,6 +8,7 @@ import aiagent.agent.mcp.FetchTools
 import aiagent.agent.mcp.PendingFetches
 import aiagent.agent.mcp.isBrowserTask
 import aiagent.agent.router.ModelRouter
+import aiagent.agent.trace.AgentTraces
 import org.slf4j.LoggerFactory
 
 /** Agent informacji w tym samym procesie. Każdy adres czeka na jedno zatwierdzenie. */
@@ -40,7 +41,7 @@ class KoogResearchAgent(
             systemPrompt = SYSTEM_PROMPT,
             id = "research",
         )
-        val reply = agent.use { it.run(task) }
+        val reply = AgentTraces.model { agent.use { it.run(task) } }
         return replyWithApprovalPage(reply, requested)
     }
 

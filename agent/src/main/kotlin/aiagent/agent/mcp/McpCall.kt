@@ -7,6 +7,7 @@ import io.ktor.client.plugins.sse.SSE
 import io.modelcontextprotocol.kotlin.sdk.client.mcpStreamableHttp
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
+import aiagent.agent.trace.AgentTraces
 import kotlinx.coroutines.CancellationException
 
 /** Wywołanie narzędzia MCP nie doszło do skutku. Bez treści, żeby nie wypisać argumentów ani wyniku. */
@@ -21,7 +22,7 @@ internal suspend fun callMcpTool(
     tool: String,
     arguments: Map<String, Any?>,
     timeoutMillis: Long = 45_000,
-): String {
+): String = AgentTraces.toolCall(tool) {
     val http = HttpClient(CIO) {
         install(SSE)
         install(HttpTimeout) {
@@ -33,7 +34,7 @@ internal suspend fun callMcpTool(
     try {
         val client = http.mcpStreamableHttp(endpoint)
         try {
-            return toolResultText(client.callTool(tool, arguments))
+            return@toolCall toolResultText(client.callTool(tool, arguments))
         } finally {
             client.close()
         }

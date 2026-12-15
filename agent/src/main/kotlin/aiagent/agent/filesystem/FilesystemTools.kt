@@ -3,6 +3,7 @@ package aiagent.agent.filesystem
 import ai.koog.agents.core.tools.annotations.LLMDescription
 import ai.koog.agents.core.tools.annotations.Tool
 import ai.koog.agents.core.tools.reflect.ToolSet
+import aiagent.agent.trace.AgentTraces
 
 /** Odczyt bez zgody i zapis, który tylko prosi o zatwierdzenie. */
 class FilesystemTools(
@@ -18,14 +19,14 @@ class FilesystemTools(
     fun readFile(
         @LLMDescription("Ścieżka pliku względem dozwolonego katalogu, na przykład README.md.")
         path: String,
-    ): String = when (val outcome = files.read(path)) {
+    ): String = AgentTraces.tool("read_file") { when (val outcome = files.read(path)) {
         is FileOutcome.Read -> {
             onRead(outcome.text)
             outcome.text
         }
         is FileOutcome.Refused -> outcome.message
         is FileOutcome.PendingWrite -> outcome.message
-    }
+    } }
 
     @Tool("write_file")
     @LLMDescription(
@@ -38,12 +39,12 @@ class FilesystemTools(
         path: String,
         @LLMDescription("Dokładna treść, którą trzeba zapisać po zatwierdzeniu.")
         content: String,
-    ): String = when (val outcome = files.stageWrite(path, content)) {
+    ): String = AgentTraces.tool("write_file") { when (val outcome = files.stageWrite(path, content)) {
         is FileOutcome.PendingWrite -> {
             onPendingWrite()
             outcome.message
         }
         is FileOutcome.Refused -> outcome.message
         is FileOutcome.Read -> outcome.text
-    }
+    } }
 }

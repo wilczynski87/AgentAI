@@ -3,6 +3,7 @@ package aiagent.agent.approval
 import ai.koog.agents.core.tools.annotations.LLMDescription
 import ai.koog.agents.core.tools.annotations.Tool
 import ai.koog.agents.core.tools.reflect.ToolSet
+import aiagent.agent.trace.AgentTraces
 
 const val APPROVALS_PAGE_URL: String = "http://localhost:8080/approvals"
 
@@ -24,12 +25,12 @@ class RequestApprovalTools(
     fun requestApproval(
         @LLMDescription("Tytuł operacji wzięty z prośby użytkownika, bez dopisywania nowych faktów.")
         title: String,
-    ): String {
+    ): String = AgentTraces.tool("request_approval") {
         if (!recorded) {
             recorder.recordPending(approvalTitle(title, fallbackTitle))
             recorded = true
         }
-        return "Zapisano jedno oczekujące zatwierdzenie. Nie otwieram przeglądarki. " +
+        "Zapisano jedno oczekujące zatwierdzenie. Nie otwieram przeglądarki. " +
             "Podaj użytkownikowi dokładnie ten adres: $APPROVALS_PAGE_URL"
     }
 }

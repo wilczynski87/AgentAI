@@ -24,6 +24,7 @@ dependencies {
     testImplementation(libs.ktor.server.test.host)
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.koog.agents)
+    testImplementation(libs.otel.sdk.testing)
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 

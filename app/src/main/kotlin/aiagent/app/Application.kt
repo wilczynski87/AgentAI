@@ -18,6 +18,7 @@ import aiagent.agent.mcp.shellRunner
 import aiagent.agent.memory.ConversationMemory
 import aiagent.agent.memory.NoConversationMemory
 import aiagent.agent.schedule.ReminderScheduler
+import aiagent.agent.trace.AgentTraces
 import aiagent.core.permission.PermissionLevel
 import aiagent.core.task.TaskBoard
 import aiagent.core.task.TaskState
@@ -51,6 +52,7 @@ import org.slf4j.LoggerFactory
 
 fun main() {
     val env = DotEnv.environment()
+    AgentTraces.install(env)
     val board = InMemoryTaskBoard().withStageOneExample()
     val files = LocalFilesystem(allowedFilesRoot(env), board.asWriteApprovalSink())
     val commands = pendingCommands(env, board)

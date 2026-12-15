@@ -30,6 +30,7 @@ import aiagent.agent.subagent.ResearchAgent
 import aiagent.agent.subagent.SubAgentKind
 import aiagent.agent.subagent.SystemAgent
 import aiagent.agent.subagent.chooseSubAgent
+import aiagent.agent.trace.AgentTraces
 import org.slf4j.LoggerFactory
 
 /**
@@ -112,7 +113,7 @@ class KoogMainAgent(
             systemPrompt = SYSTEM_PROMPT,
             id = "main",
         )
-        val reply = agent.use { it.run(userTurn) }
+        val reply = AgentTraces.model { agent.use { it.run(userTurn) } }
         return replyWithFileText(replyWithApprovalPage(reply, requested), readText)
     }
 

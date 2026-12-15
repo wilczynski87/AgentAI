@@ -181,5 +181,6 @@ Trzy moduły Gradle, jeden proces:
 - **Pamięć** (`ConversationMemory`) — wypowiedzi czatu w PostgreSQL. Do modelu idzie krótkie podsumowanie i dwie ostatnie wypowiedzi, nie cała historia. Restart procesu agenta tego nie kasuje. Krótkie fakty użytkownika idą osobno do pgvector i wracają w nowej rozmowie, gdy pasują do pytania. Fakty nazwanego projektu są trzecią tabelą: pytanie o projekt widzi tylko jego fakty.
 - **Przypomnienia** — jedno na raz, w tym samym procesie, bez osobnej kolejki. „Przypomnij za 1 minutę: …” czeka. Gdy czas minie, wynik zostaje przy tej rozmowie i następna jej wiadomość go dostaje. Inna rozmowa go nie widzi.
 - **Uprawnienia** — poziom jest typem przy zadaniu. Zgoda na zapis pliku wykonuje ten zapis. Zgoda na polecenie uruchamia je w kontenerze. Zgoda na pobranie strony wykonuje to pobranie. Zgoda na otwarcie albo kliknięcie wykonuje tę jedną akcję w kontenerze Playwright. Inna zgoda tylko zmienia stan rekordu.
+- **Ślady** — wywołanie modelu, narzędzia i decyzja zatwierdzenia. Domyślnie konsola. `OTEL_TRACES_EXPORTER=otlp` i `OTEL_EXPORTER_OTLP_ENDPOINT` wysyłają je dalej. Compose nie stawia kolektora.
 
-Poza etapem 1: polityka kosztów, A2A, OpenTelemetry, Kafka, Kubernetes.
+Poza etapem 1: polityka kosztów, A2A, Kafka, Kubernetes.
