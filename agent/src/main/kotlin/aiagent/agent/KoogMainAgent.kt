@@ -24,10 +24,9 @@ import aiagent.agent.subagent.KoogCodingAgent
 import aiagent.agent.subagent.KoogResearchAgent
 import aiagent.agent.subagent.KoogSystemAgent
 import aiagent.agent.subagent.ResearchAgent
+import aiagent.agent.subagent.SubAgentKind
 import aiagent.agent.subagent.SystemAgent
-import aiagent.agent.subagent.isCodingTask
-import aiagent.agent.subagent.isResearchTask
-import aiagent.agent.subagent.isSystemTask
+import aiagent.agent.subagent.chooseSubAgent
 import org.slf4j.LoggerFactory
 
 /**
@@ -62,17 +61,14 @@ class KoogMainAgent(
             results.markReported(ready.map { it.id })
             return reply
         }
-        if (isCodingTask(userTurn) && !answersFromLastingFacts(userTurn)) {
-            log.info("Główny agent oddaje zadanie agentowi kodu")
-            return coding.handle(userTurn)
-        }
-        if (isResearchTask(userTurn) && !answersFromLastingFacts(userTurn)) {
-            log.info("Główny agent oddaje zadanie agentowi research")
-            return research.handle(userTurn)
-        }
-        if (isSystemTask(userTurn) && !answersFromLastingFacts(userTurn)) {
-            log.info("Główny agent oddaje zadanie agentowi system")
-            return system.handle(userTurn)
+        val delegated = chooseSubAgent(userTurn)
+        if (delegated != null) {
+            log.info("Główny agent oddaje jedno zadanie: {}", delegated.name.lowercase())
+            return when (delegated) {
+                SubAgentKind.CODING -> coding.handle(userTurn)
+                SubAgentKind.RESEARCH -> research.handle(userTurn)
+                SubAgentKind.SYSTEM -> system.handle(userTurn)
+            }
         }
         val chosen = router.forTurn(userTurn)
         log.info("Wybrany dostawca: {}", chosen.providerName)
