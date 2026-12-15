@@ -93,6 +93,7 @@ fun main() {
             "Klient MCP playwright jest ustawiony"
         },
     )
+    log.info("A2A: peer loopback jest w tym procesie")
     agent.startupNote?.let { log.info(it) }
     val port = env("PORT")?.toIntOrNull() ?: 8080
     embeddedServer(Netty, port = port, host = "0.0.0.0") {

@@ -3,6 +3,11 @@ package aiagent.agent
 import ai.koog.agents.core.agent.AIAgent
 import ai.koog.agents.core.tools.ToolRegistry
 import ai.koog.utils.io.use
+import aiagent.agent.a2a.AgentExchange
+import aiagent.agent.a2a.LoopbackExchange
+import aiagent.agent.a2a.isPeerTask
+import aiagent.agent.a2a.peerTask
+import aiagent.agent.a2a.peerTaskText
 import aiagent.agent.approval.ApprovalRecorder
 import aiagent.agent.approval.NoApprovedResults
 import aiagent.agent.approval.OperationResults
@@ -53,6 +58,7 @@ class KoogMainAgent(
     private val research: ResearchAgent,
     private val system: SystemAgent,
     private val browser: PendingBrowser = PendingBrowser(null, WriteApprovalSink { "nieużywany" }),
+    private val peers: AgentExchange = LoopbackExchange(),
 ) : MainAgent {
     val providerName: String = router.providerName
     val modelId: String = router.modelId
@@ -65,6 +71,12 @@ class KoogMainAgent(
             val reply = formatApprovedResults(ready)
             results.markReported(ready.map { it.id })
             return reply
+        }
+        if (isPeerTask(userTurn)) {
+            val text = peerTaskText(userTurn)
+                ?: return "Odmowa: podaj treść zadania po dwukropku."
+            log.info("Główny agent wysyła jedno zadanie do peera loopback")
+            return peers.send(peerTask(text)).text
         }
         if (isBrowserTask(userTurn)) {
             log.info("Główny agent przygotowuje przeglądarkę")

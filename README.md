@@ -182,5 +182,6 @@ Trzy moduły Gradle, jeden proces:
 - **Przypomnienia** — jedno na raz, w tym samym procesie, bez osobnej kolejki. „Przypomnij za 1 minutę: …” czeka. Gdy czas minie, wynik zostaje przy tej rozmowie i następna jej wiadomość go dostaje. Inna rozmowa go nie widzi.
 - **Uprawnienia** — poziom jest typem przy zadaniu. Zgoda na zapis pliku wykonuje ten zapis. Zgoda na polecenie uruchamia je w kontenerze. Zgoda na pobranie strony wykonuje to pobranie. Zgoda na otwarcie albo kliknięcie wykonuje tę jedną akcję w kontenerze Playwright. Inna zgoda tylko zmienia stan rekordu.
 - **Ślady** — wywołanie modelu, narzędzia i decyzja zatwierdzenia. Domyślnie konsola. `OTEL_TRACES_EXPORTER=otlp` i `OTEL_EXPORTER_OTLP_ENDPOINT` wysyłają je dalej. Compose nie stawia kolektora.
+- **A2A** — „Wyślij do peera: …” to jedna wiadomość zadania (`PeerTask`) od głównego agenta do peera `loopback` w tym samym procesie. Agent dostaje odpowiedź peera. Przeniesienie agenta na inną maszynę nie jest zrobione.
 
-Poza etapem 1: polityka kosztów, A2A, Kafka, Kubernetes.
+Poza etapem 1: polityka kosztów, Kafka, Kubernetes.
