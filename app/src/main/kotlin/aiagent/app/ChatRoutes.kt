@@ -1,6 +1,9 @@
 package aiagent.app
 
 import aiagent.agent.MainAgent
+import aiagent.agent.memory.ChatTurn
+import aiagent.agent.memory.ConversationMemory
+import aiagent.agent.memory.NoConversationMemory
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -21,7 +24,10 @@ private val chatJson = Json {
     explicitNulls = false
 }
 
-internal fun Routing.chatRoutes(agent: MainAgent) {
+internal fun Routing.chatRoutes(
+    agent: MainAgent,
+    memory: ConversationMemory = NoConversationMemory,
+) {
     route("/v1") {
         get("/models") {
             call.respond(
@@ -52,7 +58,25 @@ internal fun Routing.chatRoutes(agent: MainAgent) {
                 )
                 return@post
             }
-            val turn = conversationText(request.messages)
+            val turns = request.messages.map { message -> ChatTurn(message.role, message.content.asPlainText()) }
+            val conversationId = conversationKey(call.request.headers["X-Conversation-Id"], turns)
+            val turn = try {
+                memory.promptFor(conversationId, turns)
+            } catch (error: Exception) {
+                call.application.environment.log.error(
+                    "Pamięć rozmów nie odczytała historii ({})",
+                    error.javaClass.simpleName,
+                )
+                call.respond(
+                    HttpStatusCode.BadGateway,
+                    openAiError(
+                        message = "Conversation memory is unavailable.",
+                        type = "server_error",
+                        code = "memory_unavailable",
+                    ),
+                )
+                return@post
+            }
             if (turn.isEmpty()) {
                 call.respond(
                     HttpStatusCode.BadRequest,
@@ -68,7 +92,7 @@ internal fun Routing.chatRoutes(agent: MainAgent) {
             val reply = try {
                 agent.reply(turn)
             } catch (error: Exception) {
-                call.application.environment.log.error("Main agent call failed", error)
+                call.application.environment.log.error("Main agent call failed ({})", error.javaClass.simpleName)
                 call.respond(
                     HttpStatusCode.BadGateway,
                     openAiError(
@@ -78,6 +102,14 @@ internal fun Routing.chatRoutes(agent: MainAgent) {
                     ),
                 )
                 return@post
+            }
+            try {
+                memory.recordReply(conversationId, reply)
+            } catch (error: Exception) {
+                call.application.environment.log.error(
+                    "Pamięć rozmów nie zapisała odpowiedzi ({})",
+                    error.javaClass.simpleName,
+                )
             }
 
             val id = "chatcmpl-${UUID.randomUUID()}"

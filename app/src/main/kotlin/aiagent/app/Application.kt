@@ -13,6 +13,8 @@ import aiagent.agent.mcp.PendingFetches
 import aiagent.agent.mcp.PendingShellCommands
 import aiagent.agent.mcp.pageFetcher
 import aiagent.agent.mcp.shellRunner
+import aiagent.agent.memory.ConversationMemory
+import aiagent.agent.memory.NoConversationMemory
 import aiagent.core.permission.PermissionLevel
 import aiagent.core.task.TaskBoard
 import io.ktor.http.HttpHeaders
@@ -38,6 +40,7 @@ fun main() {
     val files = LocalFilesystem(allowedFilesRoot(env), board.asWriteApprovalSink())
     val commands = pendingCommands(env, board)
     val fetches = pendingFetches(env, board)
+    val memory = conversationMemory(env)
     val agent = KoogMainAgent.fromEnvironment(
         env,
         board.asApprovalRecorder(),
@@ -49,6 +52,7 @@ fun main() {
     val log = LoggerFactory.getLogger("aiagent.app")
     log.info("Dostawca modelu: {} ({})", agent.providerName, agent.modelId)
     log.info("Katalog plików: {}", files.sourceId)
+    log.info("Pamięć rozmów: {}", memory.storeId)
     log.info(
         if (env("MCP_SHELL_URL")?.trim().isNullOrEmpty()) {
             "Klient MCP shell nie jest ustawiony"
@@ -66,7 +70,14 @@ fun main() {
     agent.startupNote?.let { log.info(it) }
     val port = env("PORT")?.toIntOrNull() ?: 8080
     embeddedServer(Netty, port = port, host = "0.0.0.0") {
-        module(agent = agent, board = board, files = files, commands = commands, fetches = fetches)
+        module(
+            agent = agent,
+            board = board,
+            files = files,
+            commands = commands,
+            fetches = fetches,
+            memory = memory,
+        )
     }.start(wait = true)
 }
 
@@ -80,6 +91,7 @@ fun Application.module(
     files: LocalFilesystem? = null,
     commands: PendingShellCommands? = null,
     fetches: PendingFetches? = null,
+    memory: ConversationMemory? = null,
 ) {
     val filesystem = files ?: if (agent == null) {
         LocalFilesystem(allowedFilesRoot({ name -> System.getenv(name) }), board.asWriteApprovalSink())
@@ -95,6 +107,11 @@ fun Application.module(
         pendingFetches({ name -> System.getenv(name) }, board)
     } else {
         null
+    }
+    val conversation = memory ?: if (agent == null) {
+        conversationMemory { name -> System.getenv(name) }
+    } else {
+        NoConversationMemory
     }
     val mainAgent = agent ?: KoogMainAgent.fromEnvironment(
         approvals = board.asApprovalRecorder(),
@@ -130,7 +147,7 @@ fun Application.module(
         get("/") {
             call.respondRedirect("/approvals")
         }
-        chatRoutes(mainAgent)
+        chatRoutes(mainAgent, conversation)
         approvalRoutes(board, listOfNotNull<ApprovalEffect>(filesystem, shell, pages))
     }
 }

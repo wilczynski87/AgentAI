@@ -1,0 +1,127 @@
+package aiagent.agent.memory
+
+/** Jedna zapisana wypowiedź. Treść jest już przycięta. */
+data class ChatTurn(
+    val role: String,
+    val content: String,
+)
+
+/**
+ * Pamięć rozmowy. Na każde żądanie zwraca krótkie podsumowanie i kilka ostatnich
+ * wypowiedzi, nie całą historię.
+ */
+interface ConversationMemory : MemoryStore {
+    fun promptFor(conversationId: String, incoming: List<ChatTurn>): String
+
+    fun recordReply(conversationId: String, reply: String)
+}
+
+/** Brak bazy. Testy dostają wiadomości z żądania, bez zapisu. */
+object NoConversationMemory : ConversationMemory {
+    override val storeId: String = "none"
+
+    override fun promptFor(conversationId: String, incoming: List<ChatTurn>): String =
+        incoming.joinToString(separator = "\n") { turn ->
+            "${turn.role}: ${turn.content.trim()}"
+        }.trim()
+
+    override fun recordReply(conversationId: String, reply: String) = Unit
+}
+
+/**
+ * Składanie promptu na logu wypowiedzi. Ta sama ścieżka dla bazy i dla testu.
+ */
+class LoggingConversationMemory(
+    override val storeId: String,
+    private val log: ConversationLog,
+) : ConversationMemory {
+    override fun promptFor(conversationId: String, incoming: List<ChatTurn>): String {
+        val stored = log.loadTurns(conversationId)
+        val extra = turnsToAppend(stored, incoming.mapNotNull(::normalizeTurn))
+        if (extra.isNotEmpty()) {
+            log.appendTurns(conversationId, extra)
+        }
+        val all = if (extra.isEmpty()) stored else stored + extra
+        val (older, recent) = splitConversation(all)
+        log.writeSummary(conversationId, conversationSummary(older))
+        return renderConversationPrompt(conversationSummary(older), recent)
+    }
+
+    override fun recordReply(conversationId: String, reply: String) {
+        val turn = normalizeTurn(ChatTurn("assistant", reply)) ?: return
+        log.appendTurns(conversationId, listOf(turn))
+        val (older, _) = splitConversation(log.loadTurns(conversationId))
+        log.writeSummary(conversationId, conversationSummary(older))
+    }
+}
+
+interface ConversationLog {
+    fun loadTurns(conversationId: String): List<ChatTurn>
+
+    fun appendTurns(conversationId: String, turns: List<ChatTurn>)
+
+    fun writeSummary(conversationId: String, summary: String)
+}
+
+fun normalizeTurn(turn: ChatTurn): ChatTurn? {
+    val role = turn.role.trim().lowercase()
+    if (role.isEmpty() || role.length > ROLE_LIMIT) return null
+    val content = turn.content.trim().take(TURN_LIMIT)
+    if (content.isEmpty()) return null
+    return ChatTurn(role, content)
+}
+
+/**
+ * Dopisuje tylko nowy ogon. Gdy klient nie przysłał historii, zostaje ostatnia wypowiedź,
+ * a starsze zostają w magazynie.
+ */
+fun turnsToAppend(stored: List<ChatTurn>, incoming: List<ChatTurn>): List<ChatTurn> {
+    if (incoming.isEmpty()) return emptyList()
+    val prefixMatches = stored.size <= incoming.size && stored.indices.all { index ->
+        stored[index].role == incoming[index].role && stored[index].content == incoming[index].content
+    }
+    val extra = if (prefixMatches) incoming.drop(stored.size) else listOf(incoming.last())
+    return extra.filter { it.content.isNotEmpty() }
+}
+
+fun splitConversation(
+    turns: List<ChatTurn>,
+    recentLimit: Int = RECENT_TURNS,
+): Pair<List<ChatTurn>, List<ChatTurn>> {
+    if (turns.size <= recentLimit) return emptyList<ChatTurn>() to turns
+    return turns.dropLast(recentLimit) to turns.takeLast(recentLimit)
+}
+
+fun conversationSummary(older: List<ChatTurn>, limit: Int = SUMMARY_LIMIT): String {
+    if (older.isEmpty()) return ""
+    return older.joinToString(separator = "\n") { turn ->
+        "${turn.role}: ${firstLine(turn.content)}"
+    }.take(limit)
+}
+
+fun renderConversationPrompt(summary: String, recent: List<ChatTurn>): String = buildString {
+    append("To jest kontynuacja rozmowy. Masz krótkie podsumowanie starszych wypowiedzi ")
+    append("i kilka ostatnich. Nie dostajesz całej historii. Fakty z podsumowania są prawdziwe.")
+    if (summary.isNotBlank()) {
+        append("\n\nPodsumowanie:\n")
+        append(summary.trim())
+    }
+    if (recent.isNotEmpty()) {
+        append("\n\nOstatnie wypowiedzi:\n")
+        recent.forEach { turn ->
+            append(turn.role)
+            append(": ")
+            append(turn.content)
+            append('\n')
+        }
+    }
+}.trim()
+
+private fun firstLine(content: String): String =
+    content.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(FIRST_LINE).orEmpty()
+
+const val RECENT_TURNS: Int = 2
+private const val SUMMARY_LIMIT: Int = 700
+private const val TURN_LIMIT: Int = 2000
+private const val ROLE_LIMIT: Int = 32
+private const val FIRST_LINE: Int = 160

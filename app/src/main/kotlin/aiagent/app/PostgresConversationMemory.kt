@@ -1,0 +1,189 @@
+package aiagent.app
+
+import aiagent.agent.memory.ChatTurn
+import aiagent.agent.memory.ConversationLog
+import aiagent.agent.memory.ConversationMemory
+import aiagent.agent.memory.LoggingConversationMemory
+import aiagent.agent.memory.NoConversationMemory
+import com.zaxxer.hikari.HikariConfig
+import com.zaxxer.hikari.HikariDataSource
+import org.slf4j.LoggerFactory
+import java.security.MessageDigest
+
+/**
+ * Rozmowy w PostgreSQL. Hasło nie wchodzi do adresu JDBC i nie jest logowane.
+ */
+fun conversationMemory(env: (String) -> String?): ConversationMemory {
+    val url = env("DATABASE_URL")?.trim().orEmpty()
+    if (url.isEmpty()) return NoConversationMemory
+    val user = env("DATABASE_USER")?.trim().orEmpty().ifEmpty { "aiagent" }
+    val password = env("DATABASE_PASSWORD").orEmpty()
+    return LoggingConversationMemory(
+        storeId = "postgres",
+        log = PostgresConversationLog(url, user, password),
+    )
+}
+
+internal fun conversationKey(header: String?, turns: List<ChatTurn>): String {
+    val explicit = header?.trim().orEmpty()
+    if (explicit.isNotEmpty() && explicit.length <= 80 && explicit.all { it.isLetterOrDigit() || it == '-' || it == '_' }) {
+        return explicit
+    }
+    val first = turns.firstOrNull { it.role.equals("user", ignoreCase = true) }?.content?.trim().orEmpty()
+    if (first.isEmpty()) return "default"
+    val digest = MessageDigest.getInstance("SHA-256").digest(first.toByteArray(Charsets.UTF_8))
+    return digest.joinToString(separator = "") { byte -> "%02x".format(byte) }.take(32)
+}
+
+class PostgresConversationLog(
+    jdbcUrl: String,
+    username: String,
+    password: String,
+) : ConversationLog {
+    private val pool: HikariDataSource = HikariDataSource(
+        HikariConfig().apply {
+            this.jdbcUrl = jdbcUrl
+            this.username = username
+            this.password = password
+            maximumPoolSize = 4
+            connectionTimeout = 5_000
+        },
+    )
+
+    init {
+        var ready = false
+        var attempt = 0
+        var last: Exception? = null
+        while (attempt < CONNECT_ATTEMPTS && !ready) {
+            try {
+                migrate()
+                ready = true
+            } catch (error: Exception) {
+                last = error
+                attempt += 1
+                if (attempt < CONNECT_ATTEMPTS) Thread.sleep(2_000)
+            }
+        }
+        if (!ready) {
+            log.error("Pamięć rozmów nie wstała ({})", last?.javaClass?.simpleName)
+            pool.close()
+            throw IllegalStateException("Pamięć rozmów nie wstała")
+        }
+        log.info("Pamięć rozmów jest włączona")
+    }
+
+    override fun loadTurns(conversationId: String): List<ChatTurn> = pool.connection.use { connection ->
+        connection.prepareStatement(
+            "SELECT role, content FROM chat_turn WHERE conversation_id = ? ORDER BY position",
+        ).use { statement ->
+            statement.setString(1, conversationId)
+            statement.executeQuery().use { rows ->
+                val turns = mutableListOf<ChatTurn>()
+                while (rows.next()) {
+                    turns += ChatTurn(rows.getString(1), rows.getString(2))
+                }
+                turns
+            }
+        }
+    }
+
+    override fun appendTurns(conversationId: String, turns: List<ChatTurn>) {
+        if (turns.isEmpty()) return
+        pool.connection.use { connection ->
+            connection.autoCommit = false
+            try {
+                connection.prepareStatement(
+                    "INSERT INTO conversation (id) VALUES (?) ON CONFLICT (id) DO NOTHING",
+                ).use { insert ->
+                    insert.setString(1, conversationId)
+                    insert.executeUpdate()
+                }
+                connection.prepareStatement(
+                    "SELECT id FROM conversation WHERE id = ? FOR UPDATE",
+                ).use { lock ->
+                    lock.setString(1, conversationId)
+                    lock.executeQuery().use { it.next() }
+                }
+                val next = connection.prepareStatement(
+                    "SELECT COALESCE(MAX(position), 0) FROM chat_turn WHERE conversation_id = ?",
+                ).use { max ->
+                    max.setString(1, conversationId)
+                    max.executeQuery().use { rows ->
+                        rows.next()
+                        rows.getInt(1)
+                    }
+                }
+                connection.prepareStatement(
+                    "INSERT INTO chat_turn (conversation_id, position, role, content) VALUES (?, ?, ?, ?)",
+                ).use { insert ->
+                    turns.forEachIndexed { index, turn ->
+                        insert.setString(1, conversationId)
+                        insert.setInt(2, next + index + 1)
+                        insert.setString(3, turn.role)
+                        insert.setString(4, turn.content)
+                        insert.addBatch()
+                    }
+                    insert.executeBatch()
+                }
+                connection.prepareStatement(
+                    "UPDATE conversation SET updated_at = now() WHERE id = ?",
+                ).use { touch ->
+                    touch.setString(1, conversationId)
+                    touch.executeUpdate()
+                }
+                connection.commit()
+            } catch (error: Exception) {
+                connection.rollback()
+                throw error
+            }
+        }
+    }
+
+    override fun writeSummary(conversationId: String, summary: String) {
+        pool.connection.use { connection ->
+            connection.prepareStatement(
+                """
+                INSERT INTO conversation (id, summary) VALUES (?, ?)
+                ON CONFLICT (id) DO UPDATE SET summary = EXCLUDED.summary, updated_at = now()
+                """.trimIndent(),
+            ).use { statement ->
+                statement.setString(1, conversationId)
+                statement.setString(2, summary)
+                statement.executeUpdate()
+            }
+        }
+    }
+
+    private fun migrate() {
+        pool.connection.use { connection ->
+            connection.createStatement().use { statement ->
+                statement.execute("CREATE EXTENSION IF NOT EXISTS vector")
+                statement.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS conversation (
+                        id TEXT PRIMARY KEY,
+                        summary TEXT NOT NULL DEFAULT '',
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                    )
+                    """.trimIndent(),
+                )
+                statement.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS chat_turn (
+                        conversation_id TEXT NOT NULL REFERENCES conversation (id),
+                        position INTEGER NOT NULL,
+                        role TEXT NOT NULL,
+                        content TEXT NOT NULL,
+                        PRIMARY KEY (conversation_id, position)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+    }
+
+    private companion object {
+        private val log = LoggerFactory.getLogger(PostgresConversationLog::class.java)
+        private const val CONNECT_ATTEMPTS: Int = 15
+    }
+}

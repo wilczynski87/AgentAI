@@ -1,8 +1,8 @@
 package aiagent.agent.memory
 
 /**
- * Szew pamięci. Etap 1 nic nie zapisuje na stałe i nie stawia bazy.
- * Późniejszy magazyn (także z pgvector) może wejść pod ten interfejs.
+ * Szew pamięci. Rozmowa idzie przez [ConversationMemory]: krótkie podsumowanie
+ * i kilka ostatnich wypowiedzi, zapisane poza procesem.
  */
 interface MemoryStore {
     val storeId: String

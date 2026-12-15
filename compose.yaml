@@ -1,4 +1,4 @@
-# Jeden proces Ktor, Ollama i Open WebUI. Bez Postgresa.
+# Jeden proces Ktor, Ollama, Open WebUI i Postgres (pgvector) na pamięć rozmów.
 # Linux Mint: docker compose up --build
 services:
   ollama:
@@ -25,12 +25,17 @@ services:
       MCP_SHELL_URL: http://mcp-shell:3001/mcp
       # Strona czeka na zatwierdzenie i jest pobierana przez kontener mcp-fetch.
       MCP_FETCH_URL: http://mcp-fetch:3001/mcp
+      # Pamięć rozmów. Hasło jest lokalne i nie trafia do logów.
+      DATABASE_URL: jdbc:postgresql://postgres:5432/aiagent
+      DATABASE_USER: aiagent
+      DATABASE_PASSWORD: local-dev
     volumes:
       - .:/workspace
     depends_on:
       - ollama
       - mcp-shell
       - mcp-fetch
+      - postgres
 
   # Gotowy serwer poleceń (mcp-server-commands) za supergateway.
   # Bez montowania projektu i bez gniazda Dockera: polecenie rusza w tym kontenerze.
@@ -89,6 +94,23 @@ services:
       retries: 36
       start_period: 90s
 
+  # Jedna baza na wypowiedzi czatu. Obraz pgvector, na razie bez wektorów w zapytaniach.
+  # Port nie jest publikowany na hosta. Dane zostają w wolumenie po restarcie agenta.
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: aiagent
+      POSTGRES_PASSWORD: local-dev
+      POSTGRES_DB: aiagent
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aiagent -d aiagent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
   open-webui:
     image: ghcr.io/open-webui/open-webui:0.14.0
     ports:
@@ -111,3 +133,4 @@ services:
 volumes:
   ollama:
   open-webui:
+  postgres:

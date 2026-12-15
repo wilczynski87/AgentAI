@@ -2,7 +2,7 @@
 
 Jeden proces Ktor dla Karola Wilczyńskiego. Główny agent (Koog) bierze wiadomość użytkownika, woła model i oddaje odpowiedź. Domyślnie jest to Ollama. Gdy `MODEL_PROVIDER` jest puste, krótki czat i proste pytania zostają na Ollamie, a trudne zadanie dowolnego rodzaju idzie do OpenRouter (potem do OpenAI, a na końcu do Anthropic): praca wieloetapowa, narzędzia, pliki, system, zatwierdzenia, research albo długa szczegółowa odpowiedź, nie tylko kod. Ustawione `MODEL_PROVIDER` wygrywa z tą regułą. Open WebUI rozmawia z tym procesem jak z API OpenAI. Osobna strona w tym samym procesie zapisuje zgodę albo odmowę na jedną operację.
 
-Jedno narzędzie Kooga, `request_approval`, dopisuje oczekujące zatwierdzenie. Nie wykonuje operacji i nie otwiera przeglądarki. Odpowiedź czatu podaje http://localhost:8080/approvals. `read_file` czyta od razu w jednym dozwolonym katalogu. `write_file` tylko prosi o zgodę i zmienia plik dopiero po zatwierdzeniu. Ścieżka poza tym katalogiem jest odmową. `run_command` tworzy jedno oczekujące zatwierdzenie i uruchamia polecenie w kontenerze dopiero po zgodzie, nie na hoście. `fetch_url` tak samo czeka na zgodę i dopiero wtedy pobiera jedną stronę przez gotowy serwer MCP. Ekran działa też na przykładowej operacji i na endpoincie, który dopisuje kolejne.
+Jedno narzędzie Kooga, `request_approval`, dopisuje oczekujące zatwierdzenie. Nie wykonuje operacji i nie otwiera przeglądarki. Odpowiedź czatu podaje http://localhost:8080/approvals. `read_file` czyta od razu w jednym dozwolonym katalogu. `write_file` tylko prosi o zgodę i zmienia plik dopiero po zatwierdzeniu. Ścieżka poza tym katalogiem jest odmową. `run_command` tworzy jedno oczekujące zatwierdzenie i uruchamia polecenie w kontenerze dopiero po zgodzie, nie na hoście. `fetch_url` tak samo czeka na zgodę i dopiero wtedy pobiera jedną stronę przez gotowy serwer MCP. Wypowiedzi czatu zostają w PostgreSQL. Do modelu idzie krótkie podsumowanie starszych wypowiedzi i dwie ostatnie, nie cała historia. Ekran działa też na przykładowej operacji i na endpoincie, który dopisuje kolejne.
 
 ## Wersje
 
@@ -178,7 +178,7 @@ Trzy moduły Gradle, jeden proces:
 - **Router modeli** (`ModelRouter`) — `MODEL_PROVIDER` jest nadpisaniem. Puste: Ollama, a trudne zadanie dowolnego rodzaju idzie do chmury, gdy jest klucz. Nie ma polityki kosztów.
 - **Sub-agenty** (`SubAgentKind`: coding, research, system) — sam interfejs, zero implementacji.
 - **MCP** (`McpServerEndpoint`) — `run_command` woła gotowy serwer `mcp-server-commands`, a `fetch_url` oficjalny `mcp-server-fetch`. Oba czekają na zatwierdzenie i działają w osobnych kontenerach.
-- **Pamięć** (`MemoryStore`) — miejsce na późniejszy magazyn.
+- **Pamięć** (`ConversationMemory`) — wypowiedzi czatu w PostgreSQL. Do modelu idzie krótkie podsumowanie i dwie ostatnie wypowiedzi, nie cała historia. Restart procesu agenta tego nie kasuje.
 - **Uprawnienia** — poziom jest typem przy zadaniu. Zgoda na zapis pliku wykonuje ten zapis. Zgoda na polecenie uruchamia je w kontenerze. Zgoda na pobranie strony wykonuje to pobranie. Inna zgoda tylko zmienia stan rekordu.
 
-Poza etapem 1: PostgreSQL, pgvector, polityka kosztów, prawdziwe sub-agenty, Playwright, A2A, scheduler, OpenTelemetry, Kafka, Kubernetes.
+Poza etapem 1: wektory w pgvector, polityka kosztów, prawdziwe sub-agenty, Playwright, A2A, scheduler, OpenTelemetry, Kafka, Kubernetes.
