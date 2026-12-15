@@ -2,6 +2,7 @@ package aiagent.app
 
 import aiagent.agent.KoogMainAgent
 import aiagent.agent.filesystem.LocalFilesystem
+import aiagent.agent.mcp.PageFetcher
 import aiagent.agent.mcp.PendingBrowser
 import aiagent.agent.mcp.PendingFetches
 import aiagent.agent.mcp.PendingShellCommands
@@ -79,6 +80,84 @@ class ApprovalContinuesTest {
             assertTrue(stored.second.contains("ok"))
             assertTrue(board.list().single { it.id == pending.id }.reported)
             assertTrue(board.listUnreportedResults().isEmpty())
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun approvedFetchContinuesTheDraftAndDoesNotAskAgain() = testApplication {
+        val fetched = mutableListOf<String>()
+        val board = InMemoryTaskBoard()
+        val root = Files.createTempDirectory("olx-draft")
+        val memory = RememberingMemory()
+        var continued = 0
+        try {
+            val files = LocalFilesystem(root, board.asWriteApprovalSink())
+            val commands = PendingShellCommands(
+                runner = ShellCommandRunner { error("ogłoszenie nie jest publikowane") },
+                approvals = board.asCommandApprovalSink(),
+            )
+            val fetches = PendingFetches(
+                fetcher = PageFetcher { url ->
+                    fetched += url
+                    "Koparka kołowa do wynajęcia."
+                },
+                approvals = board.asFetchApprovalSink(),
+                onOutput = { id, output -> board.recordOutput(id, output) },
+            )
+            val agent = KoogMainAgent.fromEnvironment(
+                env = { null },
+                approvals = board.asApprovalRecorder(),
+                files = files,
+                commands = commands,
+                fetches = fetches,
+                browser = PendingBrowser(null, board.asBrowserApprovalSink()),
+                results = board.asOperationResults(),
+            )
+            application {
+                module(
+                    agent = agent,
+                    board = board,
+                    files = files,
+                    commands = commands,
+                    fetches = fetches,
+                    memory = memory,
+                    continuation = TaskContinuation { origin, material ->
+                        continued += 1
+                        assertTrue(origin.contains("https://wypozyczalniafat.pl"))
+                        assertTrue(origin.contains("OLX"))
+                        assertTrue(material.contains("Koparka"))
+                        "Szkic OLX: koparka z wypożyczalni"
+                    },
+                )
+            }
+
+            val ask = "Na podstawie https://wypozyczalniafat.pl napisz ogłoszenie OLX o koparce"
+            val first = client.post("/v1/chat/completions") {
+                contentType(ContentType.Application.Json)
+                header("X-Conversation-Id", "olx-draft")
+                setBody("""{"model":"agent.main","messages":[{"role":"user","content":"$ask"}]}""")
+            }
+            assertEquals(HttpStatusCode.OK, first.status)
+            assertEquals(0, continued)
+            assertTrue(fetched.isEmpty())
+            val pending = board.list().single { it.operation == "Pobranie: https://wypozyczalniafat.pl" }
+            assertEquals(TaskState.PENDING_APPROVAL, pending.state)
+            assertEquals(ask, pending.origin)
+
+            val approved = client.post("/approvals/${pending.id}/approve")
+            assertEquals(HttpStatusCode.Found, approved.status)
+            assertEquals(listOf("https://wypozyczalniafat.pl"), fetched)
+            assertEquals(1, continued)
+            val draft = memory.replies.single { it.first == "olx-draft" && it.second.startsWith("Szkic OLX") }
+            assertEquals("Szkic OLX: koparka z wypożyczalni", draft.second)
+            assertTrue(board.list().none { it.state == TaskState.PENDING_APPROVAL && it.operation.contains("wypozyczalniafat.pl") })
+
+            val again = fetches.stage("https://wypozyczalniafat.pl")
+            assertEquals("Koparka kołowa do wynajęcia.", again)
+            assertEquals(listOf("https://wypozyczalniafat.pl"), fetched)
+            assertEquals(1, board.list().count { it.operation.contains("wypozyczalniafat.pl") })
         } finally {
             root.toFile().deleteRecursively()
         }

@@ -28,7 +28,7 @@ class KoogResearchAgent(
         if (url != null) {
             log.info("Agent research przygotowuje pobranie")
             val message = FetchTools(fetches).fetchUrl(url)
-            return replyWithApprovalPage(message, !message.startsWith("Odmowa:"))
+            return replyWithApprovalPage(message, message.contains("Czeka na zatwierdzenie"))
         }
         log.info("Agent research bierze zadanie")
         var requested = false

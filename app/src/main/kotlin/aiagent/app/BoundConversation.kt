@@ -8,22 +8,27 @@ import kotlinx.coroutines.ThreadContextElement
  * Rozmowa bieżącego żądania. Element wraca na wątek po każdym zawieszeniu,
  * więc zapis zatwierdzenia widzi to samo id.
  */
-class BoundConversation(
+internal class BoundConversation(
     val id: String,
-) : ThreadContextElement<String?>, AbstractCoroutineContextElement(Key) {
-    override fun updateThreadContext(context: CoroutineContext): String? {
+    val task: String,
+) : ThreadContextElement<BoundWork?>, AbstractCoroutineContextElement(Key) {
+    override fun updateThreadContext(context: CoroutineContext): BoundWork? {
         val previous = current.get()
-        current.set(id)
+        current.set(BoundWork(id, task))
         return previous
     }
 
-    override fun restoreThreadContext(context: CoroutineContext, oldState: String?) {
+    override fun restoreThreadContext(context: CoroutineContext, oldState: BoundWork?) {
         if (oldState == null) current.remove() else current.set(oldState)
     }
 
     companion object Key : CoroutineContext.Key<BoundConversation> {
-        private val current = ThreadLocal<String?>()
+        private val current = ThreadLocal<BoundWork?>()
 
-        fun id(): String? = current.get()
+        fun id(): String? = current.get()?.id
+
+        fun task(): String? = current.get()?.task?.trim()?.ifEmpty { null }
     }
 }
+
+internal data class BoundWork(val id: String, val task: String)

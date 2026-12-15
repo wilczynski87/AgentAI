@@ -14,6 +14,7 @@ interface TaskBoard {
         requiredPermission: PermissionLevel,
         requestedBy: String,
         conversationId: String? = null,
+        origin: String? = null,
     ): AgentTask
 
     /** Zwraca null, gdy nie ma zadania o tym id. Już rozstrzygnięte zostaje bez zmian. */

@@ -20,7 +20,7 @@ class FetchTools(
         url: String,
     ): String = AgentTraces.tool("fetch_url") {
         val message = fetches.stage(url)
-        if (!message.startsWith("Odmowa:")) onPending()
+        if (message.contains("Czeka na zatwierdzenie")) onPending()
         message
     }
 }

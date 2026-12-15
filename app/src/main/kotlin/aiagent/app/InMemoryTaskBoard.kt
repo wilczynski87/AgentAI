@@ -19,6 +19,7 @@ class InMemoryTaskBoard : TaskBoard {
         requiredPermission: PermissionLevel,
         requestedBy: String,
         conversationId: String?,
+        origin: String?,
     ): AgentTask = synchronized(tasks) {
         val task = AgentTask(
             id = UUID.randomUUID().toString(),
@@ -27,6 +28,7 @@ class InMemoryTaskBoard : TaskBoard {
             state = TaskState.PENDING_APPROVAL,
             requestedBy = requestedBy.trim(),
             conversationId = conversationId?.trim()?.ifEmpty { null },
+            origin = origin?.trim()?.take(ORIGIN_LIMIT)?.ifEmpty { null },
         )
         tasks[task.id] = task
         task
@@ -94,5 +96,6 @@ class InMemoryTaskBoard : TaskBoard {
         const val EXAMPLE_OPERATION: String =
             "Przykładowy odczyt notatek (etap 1, bez prawdziwego narzędzia)"
         private const val MAX_OUTPUT: Int = 4000
+        private const val ORIGIN_LIMIT: Int = 2000
     }
 }

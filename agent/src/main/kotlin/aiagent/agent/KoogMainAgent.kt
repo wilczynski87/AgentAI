@@ -130,6 +130,26 @@ class KoogMainAgent(
         return replyWithFileText(replyWithApprovalPage(reply, requested), readText)
     }
 
+    /**
+     * Dokańcza pierwotne zadanie na już pobranej treści.
+     * Nie ma narzędzi, więc nie prosi drugi raz o ten sam adres i nigdzie nie publikuje.
+     */
+    suspend fun continueWith(origin: String, material: String): String {
+        val chosen = router.forTurn(origin)
+        log.info("Główny agent dokańcza zadanie na pobranej treści")
+        val agent = AIAgent(
+            promptExecutor = chosen.executor(),
+            llmModel = chosen.model(),
+            toolRegistry = ToolRegistry {},
+            systemPrompt = CONTINUE_PROMPT,
+            id = "continue",
+        )
+        val prompt = "Zadanie użytkownika:\n${origin.trim().take(ORIGIN_LIMIT)}\n\n" +
+            "Treść jest już pobrana. Nie proś o zgodę na ten sam adres i nie publikuj ogłoszenia.\n\n" +
+            material.trim().take(MATERIAL_LIMIT)
+        return AgentTraces.model { agent.use { it.run(prompt) } }
+    }
+
     companion object {
         private val log = LoggerFactory.getLogger(KoogMainAgent::class.java)
 
@@ -153,6 +173,14 @@ class KoogMainAgent(
                 "Dostajesz podsumowanie starszych wypowiedzi i kilka ostatnich, nie całą historię. " +
                 "Fakty z podsumowania są prawdziwe. " +
                 "Dostajesz też trwałą wiedzę z innych rozmów. Te fakty są prawdziwe."
+
+        private const val CONTINUE_PROMPT: String =
+            "Masz już treść strony. Dokończ pierwotne zadanie użytkownika, na przykład szkic ogłoszenia. " +
+                "Nie pobieraj strony ponownie i nie proś o zatwierdzenie tego samego adresu. " +
+                "Nie publikuj ogłoszenia i nie wysyłaj go nigdzie. Oddaj tylko gotowy szkic."
+
+        private const val ORIGIN_LIMIT: Int = 2000
+        private const val MATERIAL_LIMIT: Int = 4000
 
         fun fromEnvironment(
             env: (String) -> String? = { name -> System.getenv(name) },

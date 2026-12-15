@@ -97,7 +97,7 @@ internal fun Routing.chatRoutes(
             val latestUser = turns.lastOrNull { it.role.equals("user", ignoreCase = true) }?.content.orEmpty()
             val due = reminders.claim(conversationId)
             val reply = try {
-                withContext(BoundConversation(conversationId)) {
+                withContext(BoundConversation(conversationId, latestUser)) {
                     when {
                         due != null -> due
                         isReminderAsk(latestUser) -> {

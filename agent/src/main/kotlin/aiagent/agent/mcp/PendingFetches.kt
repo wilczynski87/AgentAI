@@ -15,6 +15,7 @@ class PendingFetches(
     private val onOutput: (id: String, output: String) -> Unit = { _, _ -> },
 ) : ApprovalEffect {
     private val pending = LinkedHashMap<String, String>()
+    private val granted = LinkedHashMap<String, String>()
     private val gate = Any()
 
     fun stage(url: String): String {
@@ -26,6 +27,11 @@ class PendingFetches(
         if (clean == null) {
             log.info("fetch_url odmówił adresu")
             return "Odmowa: adres musi być http albo https."
+        }
+        val cached = synchronized(gate) { granted[clean] }
+        if (cached != null) {
+            log.info("fetch_url nie prosi drugi raz o ten sam adres")
+            return cached
         }
         val title = "Pobranie: " + clean.take(TITLE_LIMIT)
         val id = approvals.record(title)
@@ -39,7 +45,10 @@ class PendingFetches(
         val url = synchronized(gate) { pending[id] } ?: return
         val output = fetcher?.fetch(url) ?: throw FetchFailed()
         onOutput(id, output)
-        synchronized(gate) { pending.remove(id) }
+        synchronized(gate) {
+            pending.remove(id)
+            granted[url] = output
+        }
         log.info("fetch_url wykonał zatwierdzone pobranie")
     }
 
