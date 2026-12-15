@@ -103,7 +103,8 @@ class KoogMainAgent(
                 "wklej go w odpowiedzi dokładnie w tej postaci. " +
                 "Gdy narzędzie odmówi ścieżki, powiedz o odmowie i nie wymyślaj treści pliku. " +
                 "Dostajesz podsumowanie starszych wypowiedzi i kilka ostatnich, nie całą historię. " +
-                "Fakty z podsumowania są prawdziwe."
+                "Fakty z podsumowania są prawdziwe. " +
+                "Dostajesz też trwałą wiedzę z innych rozmów. Te fakty są prawdziwe."
 
         fun fromEnvironment(
             env: (String) -> String? = { name -> System.getenv(name) },

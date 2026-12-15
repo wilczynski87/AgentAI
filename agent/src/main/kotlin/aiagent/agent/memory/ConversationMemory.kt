@@ -34,6 +34,7 @@ object NoConversationMemory : ConversationMemory {
 class LoggingConversationMemory(
     override val storeId: String,
     private val log: ConversationLog,
+    private val facts: LastingFacts = NoLastingFacts,
 ) : ConversationMemory {
     override fun promptFor(conversationId: String, incoming: List<ChatTurn>): String {
         val stored = log.loadTurns(conversationId)
@@ -41,10 +42,14 @@ class LoggingConversationMemory(
         if (extra.isNotEmpty()) {
             log.appendTurns(conversationId, extra)
         }
+        extra.filter { turn -> turn.role == "user" }
+            .flatMap(::lastingFactsFrom)
+            .forEach(facts::remember)
         val all = if (extra.isEmpty()) stored else stored + extra
         val (older, recent) = splitConversation(all)
         log.writeSummary(conversationId, conversationSummary(older))
-        return renderConversationPrompt(conversationSummary(older), recent)
+        val latest = all.lastOrNull { turn -> turn.role == "user" }?.content.orEmpty()
+        return renderConversationPrompt(conversationSummary(older), recent, facts.matching(latest))
     }
 
     override fun recordReply(conversationId: String, reply: String) {
@@ -99,9 +104,22 @@ fun conversationSummary(older: List<ChatTurn>, limit: Int = SUMMARY_LIMIT): Stri
     }.take(limit)
 }
 
-fun renderConversationPrompt(summary: String, recent: List<ChatTurn>): String = buildString {
+fun renderConversationPrompt(
+    summary: String,
+    recent: List<ChatTurn>,
+    lastingFacts: List<String> = emptyList(),
+): String = buildString {
     append("To jest kontynuacja rozmowy. Masz krótkie podsumowanie starszych wypowiedzi ")
-    append("i kilka ostatnich. Nie dostajesz całej historii. Fakty z podsumowania są prawdziwe.")
+    append("i kilka ostatnich. Nie dostajesz całej historii. Fakty z podsumowania są prawdziwe. ")
+    append("Trwała wiedza pochodzi z innych rozmów i też jest prawdziwa.")
+    if (lastingFacts.isNotEmpty()) {
+        append("\n\nTrwała wiedza:\n")
+        lastingFacts.forEach { fact ->
+            append("- ")
+            append(fact)
+            append('\n')
+        }
+    }
     if (summary.isNotBlank()) {
         append("\n\nPodsumowanie:\n")
         append(summary.trim())

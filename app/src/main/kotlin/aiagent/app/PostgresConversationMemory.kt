@@ -3,8 +3,15 @@ package aiagent.app
 import aiagent.agent.memory.ChatTurn
 import aiagent.agent.memory.ConversationLog
 import aiagent.agent.memory.ConversationMemory
+import aiagent.agent.memory.FACT_DIMENSION
+import aiagent.agent.memory.FACT_DUPLICATE_DISTANCE
+import aiagent.agent.memory.FACT_MATCH_DISTANCE
+import aiagent.agent.memory.LastingFacts
 import aiagent.agent.memory.LoggingConversationMemory
+import aiagent.agent.memory.MAX_FACTS
 import aiagent.agent.memory.NoConversationMemory
+import aiagent.agent.memory.embedFact
+import java.util.Locale
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import org.slf4j.LoggerFactory
@@ -18,9 +25,11 @@ fun conversationMemory(env: (String) -> String?): ConversationMemory {
     if (url.isEmpty()) return NoConversationMemory
     val user = env("DATABASE_USER")?.trim().orEmpty().ifEmpty { "aiagent" }
     val password = env("DATABASE_PASSWORD").orEmpty()
+    val database = PostgresConversationLog(url, user, password)
     return LoggingConversationMemory(
         storeId = "postgres",
-        log = PostgresConversationLog(url, user, password),
+        log = database,
+        facts = PostgresLastingFacts(database.pool),
     )
 }
 
@@ -40,7 +49,7 @@ class PostgresConversationLog(
     username: String,
     password: String,
 ) : ConversationLog {
-    private val pool: HikariDataSource = HikariDataSource(
+    internal val pool: HikariDataSource = HikariDataSource(
         HikariConfig().apply {
             this.jdbcUrl = jdbcUrl
             this.username = username
@@ -178,6 +187,22 @@ class PostgresConversationLog(
                     )
                     """.trimIndent(),
                 )
+                statement.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS lasting_fact (
+                        id BIGSERIAL PRIMARY KEY,
+                        body TEXT NOT NULL,
+                        embedding vector($FACT_DIMENSION) NOT NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                    )
+                    """.trimIndent(),
+                )
+                statement.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS lasting_fact_embedding_hnsw
+                    ON lasting_fact USING hnsw (embedding vector_cosine_ops)
+                    """.trimIndent(),
+                )
             }
         }
     }
@@ -187,3 +212,78 @@ class PostgresConversationLog(
         private const val CONNECT_ATTEMPTS: Int = 15
     }
 }
+
+/**
+ * Krótkie fakty w pgvector. Wyszukiwanie nie filtruje po rozmowie.
+ * Historia czatu zostaje w chat_turn.
+ */
+class PostgresLastingFacts(
+    private val pool: HikariDataSource,
+) : LastingFacts {
+    override fun remember(fact: String) {
+        val literal = embedFact(fact).toVectorLiteral()
+        pool.connection.use { connection ->
+            connection.autoCommit = false
+            try {
+                val duplicate = connection.prepareStatement(
+                    """
+                    SELECT (embedding <=> CAST(? AS vector)) AS distance
+                    FROM lasting_fact
+                    ORDER BY embedding <=> CAST(? AS vector)
+                    LIMIT 1
+                    """.trimIndent(),
+                ).use { statement ->
+                    statement.setString(1, literal)
+                    statement.setString(2, literal)
+                    statement.executeQuery().use { rows ->
+                        rows.next() && rows.getFloat(1) <= FACT_DUPLICATE_DISTANCE
+                    }
+                }
+                if (!duplicate) {
+                    connection.prepareStatement(
+                        "INSERT INTO lasting_fact (body, embedding) VALUES (?, CAST(? AS vector))",
+                    ).use { statement ->
+                        statement.setString(1, fact)
+                        statement.setString(2, literal)
+                        statement.executeUpdate()
+                    }
+                }
+                connection.commit()
+            } catch (error: Exception) {
+                connection.rollback()
+                throw error
+            }
+        }
+    }
+
+    override fun matching(query: String): List<String> {
+        if (query.isBlank()) return emptyList()
+        val literal = embedFact(query).toVectorLiteral()
+        return pool.connection.use { connection ->
+            connection.prepareStatement(
+                """
+                SELECT body
+                FROM lasting_fact
+                WHERE (embedding <=> CAST(? AS vector)) <= ?
+                ORDER BY embedding <=> CAST(? AS vector)
+                LIMIT ?
+                """.trimIndent(),
+            ).use { statement ->
+                statement.setString(1, literal)
+                statement.setFloat(2, FACT_MATCH_DISTANCE)
+                statement.setString(3, literal)
+                statement.setInt(4, MAX_FACTS)
+                statement.executeQuery().use { rows ->
+                    val facts = mutableListOf<String>()
+                    while (rows.next()) facts += rows.getString(1)
+                    facts
+                }
+            }
+        }
+    }
+}
+
+private fun FloatArray.toVectorLiteral(): String =
+    joinToString(prefix = "[", postfix = "]", separator = ",") { value ->
+        String.format(Locale.US, "%.6f", value)
+    }
