@@ -1,7 +1,8 @@
 package aiagent.app
 
+import aiagent.agent.approval.ApprovalEffect
 import aiagent.agent.filesystem.FileWriteFailed
-import aiagent.agent.filesystem.LocalFilesystem
+import aiagent.agent.mcp.ShellCommandFailed
 import aiagent.core.permission.PermissionLevel
 import aiagent.core.task.AgentTask
 import aiagent.core.task.TaskBoard
@@ -33,6 +34,7 @@ data class ApprovalResponse(
     val requiredPermission: String,
     val state: String,
     val requestedBy: String,
+    val output: String? = null,
 )
 
 @Serializable
@@ -47,7 +49,7 @@ data class ApiMessage(
 
 internal fun Routing.approvalRoutes(
     board: TaskBoard,
-    files: LocalFilesystem? = null,
+    effects: List<ApprovalEffect> = emptyList(),
 ) {
     get("/approvals") {
         call.respondText(
@@ -57,10 +59,10 @@ internal fun Routing.approvalRoutes(
     }
 
     post("/approvals/{id}/approve") {
-        call.decideAndRedirect(board, files, call.parameters["id"], approved = true)
+        call.decideAndRedirect(board, effects, call.parameters["id"], approved = true)
     }
     post("/approvals/{id}/deny") {
-        call.decideAndRedirect(board, files, call.parameters["id"], approved = false)
+        call.decideAndRedirect(board, effects, call.parameters["id"], approved = false)
     }
 
     route("/api/approvals") {
@@ -87,25 +89,29 @@ internal fun Routing.approvalRoutes(
             call.respond(HttpStatusCode.Created, created.toResponse())
         }
         post("/{id}/approve") {
-            respondDecision(board, files, call.parameters["id"], approved = true)
+            respondDecision(board, effects, call.parameters["id"], approved = true)
         }
         post("/{id}/deny") {
-            respondDecision(board, files, call.parameters["id"], approved = false)
+            respondDecision(board, effects, call.parameters["id"], approved = false)
         }
     }
 }
 
 private suspend fun io.ktor.server.application.ApplicationCall.decideAndRedirect(
     board: TaskBoard,
-    files: LocalFilesystem?,
+    effects: List<ApprovalEffect>,
     id: String?,
     approved: Boolean,
 ) {
     val task = try {
-        applyApprovalDecision(board, files, id, approved)
+        applyApprovalDecision(board, effects, id, approved)
     } catch (_: FileWriteFailed) {
         application.environment.log.error("Zatwierdzony zapis nie powiódł się")
         respond(HttpStatusCode.InternalServerError, "Nie udało się zapisać pliku.")
+        return
+    } catch (_: ShellCommandFailed) {
+        application.environment.log.error("Zatwierdzone polecenie nie powiodło się")
+        respond(HttpStatusCode.InternalServerError, "Nie udało się wykonać polecenia.")
         return
     }
     if (task == null) {
@@ -117,15 +123,19 @@ private suspend fun io.ktor.server.application.ApplicationCall.decideAndRedirect
 
 private suspend fun io.ktor.server.routing.RoutingContext.respondDecision(
     board: TaskBoard,
-    files: LocalFilesystem?,
+    effects: List<ApprovalEffect>,
     id: String?,
     approved: Boolean,
 ) {
     val task = try {
-        applyApprovalDecision(board, files, id, approved)
+        applyApprovalDecision(board, effects, id, approved)
     } catch (_: FileWriteFailed) {
         call.application.environment.log.error("Zatwierdzony zapis nie powiódł się")
         call.respond(HttpStatusCode.InternalServerError, ApiMessage("Nie udało się zapisać pliku."))
+        return
+    } catch (_: ShellCommandFailed) {
+        call.application.environment.log.error("Zatwierdzone polecenie nie powiodło się")
+        call.respond(HttpStatusCode.InternalServerError, ApiMessage("Nie udało się wykonać polecenia."))
         return
     }
     if (task == null) {
@@ -135,16 +145,20 @@ private suspend fun io.ktor.server.routing.RoutingContext.respondDecision(
     call.respond(task.toResponse())
 }
 
-internal fun applyApprovalDecision(
+internal suspend fun applyApprovalDecision(
     board: TaskBoard,
-    files: LocalFilesystem?,
+    effects: List<ApprovalEffect>,
     id: String?,
     approved: Boolean,
 ): AgentTask? {
     if (id == null) return null
     val current = board.list().firstOrNull { it.id == id } ?: return null
     if (current.state == TaskState.PENDING_APPROVAL) {
-        if (approved) files?.commitApproved(id) else files?.discard(id)
+        if (approved) {
+            for (effect in effects) effect.commit(id)
+        } else {
+            effects.forEach { it.discard(id) }
+        }
     }
     return board.decide(id, approved)
 }
@@ -155,4 +169,5 @@ private fun AgentTask.toResponse(): ApprovalResponse = ApprovalResponse(
     requiredPermission = requiredPermission.name,
     state = state.name,
     requestedBy = requestedBy,
+    output = output,
 )

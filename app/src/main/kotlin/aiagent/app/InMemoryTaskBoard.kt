@@ -42,6 +42,13 @@ class InMemoryTaskBoard : TaskBoard {
         updated
     }
 
+    override fun recordOutput(id: String, output: String) {
+        synchronized(tasks) {
+            val current = tasks[id] ?: return
+            tasks[id] = current.copy(output = output.take(MAX_OUTPUT))
+        }
+    }
+
     /**
      * Jedna przykładowa operacja, żeby ekran miał co pokazać, zanim pojawią się narzędzia.
      * Drugie wywołanie nic nie dopisuje.
@@ -65,5 +72,6 @@ class InMemoryTaskBoard : TaskBoard {
         const val EXAMPLE_ID: String = "stage1-example"
         const val EXAMPLE_OPERATION: String =
             "Przykładowy odczyt notatek (etap 1, bez prawdziwego narzędzia)"
+        private const val MAX_OUTPUT: Int = 4000
     }
 }

@@ -33,6 +33,7 @@ internal fun renderApprovals(tasks: List<AgentTask>): String {
             h2 { font-size: 1.05rem; margin: 1.6rem 0 0.6rem; }
             article { background: #fff; border: 1px solid #ddd4c6; border-radius: 10px; padding: 0.9rem 1rem; margin: 0 0 0.7rem; }
             .meta { color: #5c564e; font-size: 0.9rem; margin: 0.35rem 0 0.7rem; }
+            pre.meta { white-space: pre-wrap; }
             .actions { display: flex; gap: 0.5rem; }
             button { font: inherit; border-radius: 8px; padding: 0.4rem 0.8rem; cursor: pointer; border: 1px solid transparent; }
             button.approve { background: #1f7a4d; color: #fff; }
@@ -47,7 +48,8 @@ internal fun renderApprovals(tasks: List<AgentTask>): String {
             <p class="lead">Jedna operacja, jedna decyzja. Czat jest w Open WebUI
               (<a href="http://localhost:3000">localhost:3000</a>, model <code>agent.main</code>).
               Odczyt pliku w dozwolonym katalogu nie czeka na zgodę. Zapis pliku czeka tutaj
-              i wykonuje się dopiero po zatwierdzeniu. Inna prośba tylko zapisuje decyzję.</p>
+              i wykonuje się dopiero po zatwierdzeniu. Polecenie czeka tutaj i rusza w kontenerze
+              dopiero po zatwierdzeniu. Inna prośba tylko zapisuje decyzję.</p>
             <h2>Oczekujące</h2>
             $pendingHtml
             <h2>Rozstrzygnięte</h2>
@@ -59,6 +61,7 @@ internal fun renderApprovals(tasks: List<AgentTask>): String {
 }
 
 private fun taskCard(task: AgentTask, withActions: Boolean): String {
+    val result = task.output?.let { "<pre class=\"meta\">${escape(it)}</pre>" }.orEmpty()
     val actions = if (withActions) {
         """
         <div class="actions">
@@ -77,6 +80,7 @@ private fun taskCard(task: AgentTask, withActions: Boolean): String {
         <article>
           <strong>${escape(task.operation)}</strong>
           <p class="meta">Prosi: ${escape(task.requestedBy)} · uprawnienie: ${escape(task.requiredPermission.name)}</p>
+          $result
           $actions
         </article>
     """.trimIndent()

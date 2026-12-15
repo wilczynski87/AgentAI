@@ -1,5 +1,6 @@
 package aiagent.agent.filesystem
 
+import aiagent.agent.approval.ApprovalEffect
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.charset.StandardCharsets
@@ -26,7 +27,7 @@ class FileWriteFailed : Exception()
 class LocalFilesystem(
     root: Path,
     private val approvals: WriteApprovalSink,
-) : FilesystemGateway {
+) : FilesystemGateway, ApprovalEffect {
     private val root: Path = root.toAbsolutePath().normalize()
     private val pending = LinkedHashMap<String, StagedWrite>()
     private val gate = Any()
@@ -82,6 +83,10 @@ class LocalFilesystem(
         )
     }
 
+    override suspend fun commit(id: String) {
+        commitApproved(id)
+    }
+
     fun commitApproved(id: String) {
         val staged = synchronized(gate) { pending[id] } ?: return
         try {
@@ -119,7 +124,7 @@ class LocalFilesystem(
         log.info("write_file wykonał zatwierdzony zapis")
     }
 
-    fun discard(id: String) {
+    override fun discard(id: String) {
         synchronized(gate) { pending.remove(id) }
     }
 

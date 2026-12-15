@@ -21,10 +21,48 @@ services:
       OLLAMA_BASE_URL: http://ollama:11434
       # Katalog projektu zamontowany niżej. Puste ALLOWED_FILES_DIR na hoście oznacza katalog procesu.
       ALLOWED_FILES_DIR: /workspace
+      # Polecenie czeka na zatwierdzenie i rusza w kontenerze mcp-shell, nie na hoście.
+      MCP_SHELL_URL: http://mcp-shell:3001/mcp
     volumes:
       - .:/workspace
     depends_on:
       - ollama
+      - mcp-shell
+
+  # Gotowy serwer poleceń (mcp-server-commands) za supergateway.
+  # Bez montowania projektu i bez gniazda Dockera: polecenie rusza w tym kontenerze.
+  # Port nie jest publikowany na hosta. Proces agenta woła http://mcp-shell:3001/mcp.
+  mcp-shell:
+    image: node:22-bookworm
+    command:
+      - npx
+      - -y
+      - supergateway@4.4.0
+      - --stdio
+      - npx -y mcp-server-commands@0.8.2
+      - --outputTransport
+      - streamableHttp
+      - --stateful
+      - --sessionTimeout
+      - "60000"
+      - --port
+      - "3001"
+      - --host
+      - 0.0.0.0
+      - --streamableHttpPath
+      - /mcp
+      - --healthEndpoint
+      - /healthz
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:3001/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 60s
 
   open-webui:
     image: ghcr.io/open-webui/open-webui:0.14.0

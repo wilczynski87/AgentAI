@@ -3,7 +3,7 @@ package aiagent.core.task
 import aiagent.core.permission.PermissionLevel
 
 /**
- * Stan decyzji o jednej operacji. Zatwierdzenie nic jeszcze nie uruchamia.
+ * Stan decyzji o jednej operacji. Zapis pliku i polecenie ruszają dopiero po zatwierdzeniu.
  */
 enum class TaskState {
     PENDING_APPROVAL,
@@ -21,4 +21,5 @@ data class AgentTask(
     val requiredPermission: PermissionLevel,
     val state: TaskState,
     val requestedBy: String,
+    val output: String? = null,
 )

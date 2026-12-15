@@ -2,7 +2,7 @@
 
 Jeden proces Ktor dla Karola Wilczyńskiego. Główny agent (Koog) bierze wiadomość użytkownika, woła model i oddaje odpowiedź. Domyślnie jest to Ollama. Gdy `MODEL_PROVIDER` jest puste, krótki czat i proste pytania zostają na Ollamie, a trudne zadanie dowolnego rodzaju idzie do OpenRouter (potem do OpenAI, a na końcu do Anthropic): praca wieloetapowa, narzędzia, pliki, system, zatwierdzenia, research albo długa szczegółowa odpowiedź, nie tylko kod. Ustawione `MODEL_PROVIDER` wygrywa z tą regułą. Open WebUI rozmawia z tym procesem jak z API OpenAI. Osobna strona w tym samym procesie zapisuje zgodę albo odmowę na jedną operację.
 
-Jedno narzędzie Kooga, `request_approval`, dopisuje oczekujące zatwierdzenie. Nie wykonuje operacji i nie otwiera przeglądarki. Odpowiedź czatu podaje http://localhost:8080/approvals. `read_file` czyta od razu w jednym dozwolonym katalogu. `write_file` tylko prosi o zgodę i zmienia plik dopiero po zatwierdzeniu. Ścieżka poza tym katalogiem jest odmową. Ekran działa też na przykładowej operacji i na endpoincie, który dopisuje kolejne.
+Jedno narzędzie Kooga, `request_approval`, dopisuje oczekujące zatwierdzenie. Nie wykonuje operacji i nie otwiera przeglądarki. Odpowiedź czatu podaje http://localhost:8080/approvals. `read_file` czyta od razu w jednym dozwolonym katalogu. `write_file` tylko prosi o zgodę i zmienia plik dopiero po zatwierdzeniu. Ścieżka poza tym katalogiem jest odmową. `run_command` tworzy jedno oczekujące zatwierdzenie i uruchamia polecenie w kontenerze dopiero po zgodzie, nie na hoście. Ekran działa też na przykładowej operacji i na endpoincie, który dopisuje kolejne.
 
 ## Wersje
 
@@ -15,7 +15,7 @@ Zestaw jest złożony z aktualnych stabilnych wydań, które da się postawić r
 | Koog | 1.4.0 | `ai.koog:koog-agents` |
 | kotlinx-coroutines | 1.11.0 | Wersja z Ktor 3.6.2 (Koog deklaruje 1.10.2). |
 | kotlinx-serialization | 1.11.0 | Wersja z Ktor 3.6.2. Samodzielnie jest już 1.13.0; zostajemy przy wersji Ktora. |
-| Kotlin MCP SDK | 0.16.0 | Tylko numer. Nie ma go na classpath. Koog ciągnie własne 0.11.1, a klient MCP nie jest podłączony. |
+| Kotlin MCP SDK | 0.16.0 | Klient `io.modelcontextprotocol:kotlin-sdk`. Serwer poleceń to gotowy `mcp-server-commands` za `supergateway`, w osobnym kontenerze. |
 | Ollama | 0.40.22 | Obraz `ollama/ollama:0.40.22`. Czat idzie na `POST /api/chat` (HTTP API Ollamy, bez osobnego numeru wersji ścieżki). |
 | Open WebUI | 0.14.0 | Obraz `ghcr.io/open-webui/open-webui:0.14.0` |
 | JDK | 21 | Koog wymaga 17 albo nowszego. |
@@ -104,11 +104,13 @@ Kontenery widzą się po nazwie usługi. Z hosta Ollama jest pod `http://localho
 
 [http://localhost:8080/approvals](http://localhost:8080/approvals)
 
-Przy starcie leży jedna przykładowa operacja („Przykładowy odczyt notatek”). Przyciski **Zatwierdź** i **Odrzuć** dotyczą jednej operacji. Sama decyzja zostaje na stronie. Zapis pliku wykonuje się dopiero tutaj, po zatwierdzeniu.
+Przy starcie leży jedna przykładowa operacja („Przykładowy odczyt notatek”). Przyciski **Zatwierdź** i **Odrzuć** dotyczą jednej operacji. Sama decyzja zostaje na stronie. Zapis pliku wykonuje się dopiero tutaj, po zatwierdzeniu. Polecenie (`run_command`) też czeka tutaj i rusza w kontenerze `mcp-shell` dopiero po zatwierdzeniu.
 
 Gdy użytkownik prosi w czacie o zatwierdzenie, agent woła `request_approval`. Tytuł bierze z prośby. W odpowiedzi jest dokładnie `http://localhost:8080/approvals`. Agent nie otwiera okna przeglądarki.
 
 Odczyt (`read_file`) w katalogu `ALLOWED_FILES_DIR` nie wymaga zgody. Pusta zmienna oznacza katalog procesu. W Compose jest to `/workspace`, czyli zamontowany katalog projektu. Zapis (`write_file`) tworzy jedno oczekujące zatwierdzenie i nie zmienia pliku, dopóki nie zostanie zatwierdzone. `..` i dowiązanie wychodzące poza katalog są odmową.
+
+`run_command` woła gotowy serwer `mcp-server-commands` przez klienta Kotlin MCP SDK. Puste `MCP_SHELL_URL` oznacza brak poleceń. W Compose adres to `http://mcp-shell:3001/mcp`. Kontener poleceń nie montuje projektu i nie dostaje gniazda Dockera.
 
 Nowe oczekujące dopisuje endpoint:
 
@@ -166,15 +168,15 @@ Testy kształtu API, z agentem-zaślepką:
 Trzy moduły Gradle, jeden proces:
 
 - `app` — Ktor: `/v1/chat/completions` (JSON i SSE), `/v1/models`, `/health`, strona `/approvals` i `/api/approvals`.
-- `agent` — główny agent Kooga, `request_approval` oraz pliki `read_file` i `write_file`. Domyślnie Ollama; chmura tylko dla trudnego zadania, chyba że `MODEL_PROVIDER` jest ustawione.
+- `agent` — główny agent Kooga, `request_approval`, pliki `read_file` i `write_file` oraz `run_command`. Domyślnie Ollama; chmura tylko dla trudnego zadania, chyba że `MODEL_PROVIDER` jest ustawione.
 - `core` — typy zadania i poziomu uprawnienia oraz interfejs tablicy decyzji.
 
 ## Tylko szew, jeszcze nie zbudowane
 
 - **Router modeli** (`ModelRouter`) — `MODEL_PROVIDER` jest nadpisaniem. Puste: Ollama, a trudne zadanie dowolnego rodzaju idzie do chmury, gdy jest klucz. Nie ma polityki kosztów.
 - **Sub-agenty** (`SubAgentKind`: coding, research, system) — sam interfejs, zero implementacji.
-- **MCP** (`McpServerEndpoint`) — miejsce na oficjalny serwer MCP. Klienta nie ma.
+- **MCP** (`McpServerEndpoint`) — `run_command` woła gotowy serwer `mcp-server-commands` przez klienta Kotlin MCP SDK. Polecenie czeka na zatwierdzenie i wykonuje się w kontenerze `mcp-shell`.
 - **Pamięć** (`MemoryStore`) — miejsce na późniejszy magazyn.
-- **Uprawnienia** — poziom jest typem przy zadaniu. Zgoda na zapis pliku wykonuje ten zapis. Inna zgoda tylko zmienia stan rekordu.
+- **Uprawnienia** — poziom jest typem przy zadaniu. Zgoda na zapis pliku wykonuje ten zapis. Zgoda na polecenie uruchamia je w kontenerze. Inna zgoda tylko zmienia stan rekordu.
 
-Poza etapem 1: klient MCP, PostgreSQL, pgvector, polityka kosztów, prawdziwe sub-agenty, Playwright, A2A, scheduler, OpenTelemetry, Kafka, Kubernetes.
+Poza etapem 1: PostgreSQL, pgvector, polityka kosztów, prawdziwe sub-agenty, Playwright, A2A, scheduler, OpenTelemetry, Kafka, Kubernetes.

@@ -17,4 +17,7 @@ interface TaskBoard {
 
     /** Zwraca null, gdy nie ma zadania o tym id. Już rozstrzygnięte zostaje bez zmian. */
     fun decide(id: String, approved: Boolean): AgentTask?
+
+    /** Wynik polecenia po udanym wykonaniu. Nie zmienia stanu decyzji. */
+    fun recordOutput(id: String, output: String)
 }
