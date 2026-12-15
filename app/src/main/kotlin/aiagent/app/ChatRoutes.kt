@@ -4,6 +4,9 @@ import aiagent.agent.MainAgent
 import aiagent.agent.memory.ChatTurn
 import aiagent.agent.memory.ConversationMemory
 import aiagent.agent.memory.NoConversationMemory
+import aiagent.agent.schedule.ReminderScheduler
+import aiagent.agent.schedule.explicitReminder
+import aiagent.agent.schedule.isReminderAsk
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -27,6 +30,7 @@ private val chatJson = Json {
 internal fun Routing.chatRoutes(
     agent: MainAgent,
     memory: ConversationMemory = NoConversationMemory,
+    reminders: ReminderScheduler = ReminderScheduler(),
 ) {
     route("/v1") {
         get("/models") {
@@ -89,8 +93,21 @@ internal fun Routing.chatRoutes(
                 return@post
             }
 
+            val latestUser = turns.lastOrNull { it.role.equals("user", ignoreCase = true) }?.content.orEmpty()
+            val due = reminders.claim(conversationId)
             val reply = try {
-                agent.reply(turn)
+                when {
+                    due != null -> due
+                    isReminderAsk(latestUser) -> {
+                        val parsed = explicitReminder(latestUser)
+                        if (parsed == null) {
+                            "Odmowa: podaj liczbę minut od 1 do 10 i treść po dwukropku."
+                        } else {
+                            reminders.stage(conversationId, parsed.minutes, parsed.text)
+                        }
+                    }
+                    else -> agent.reply(turn)
+                }
             } catch (error: Exception) {
                 call.application.environment.log.error("Main agent call failed ({})", error.javaClass.simpleName)
                 call.respond(

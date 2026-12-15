@@ -17,6 +17,7 @@ import aiagent.agent.mcp.pageFetcher
 import aiagent.agent.mcp.shellRunner
 import aiagent.agent.memory.ConversationMemory
 import aiagent.agent.memory.NoConversationMemory
+import aiagent.agent.schedule.ReminderScheduler
 import aiagent.core.permission.PermissionLevel
 import aiagent.core.task.TaskBoard
 import io.ktor.http.HttpHeaders
@@ -33,6 +34,14 @@ import io.ktor.server.response.respond
 import io.ktor.server.response.respondRedirect
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
+import io.ktor.server.application.ApplicationStopped
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 
@@ -105,6 +114,7 @@ fun Application.module(
     fetches: PendingFetches? = null,
     browser: PendingBrowser? = null,
     memory: ConversationMemory? = null,
+    reminders: ReminderScheduler? = null,
 ) {
     val filesystem = files ?: if (agent == null) {
         LocalFilesystem(allowedFilesRoot({ name -> System.getenv(name) }), board.asWriteApprovalSink())
@@ -166,9 +176,25 @@ fun Application.module(
         get("/") {
             call.respondRedirect("/approvals")
         }
-        chatRoutes(mainAgent, conversation)
+        chatRoutes(mainAgent, conversation, reminderLoop(reminders))
         approvalRoutes(board, listOfNotNull<ApprovalEffect>(filesystem, shell, pages, tabs))
     }
+}
+
+private fun Application.reminderLoop(existing: ReminderScheduler?): ReminderScheduler {
+    if (existing != null) return existing
+    val created = ReminderScheduler()
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val log = LoggerFactory.getLogger("aiagent.app")
+    monitor.subscribe(ApplicationStopped) { scope.cancel() }
+    scope.launch {
+        log.info("Harmonogram przypomnień jest w tym procesie")
+        while (isActive) {
+            created.tick()
+            delay(1_000)
+        }
+    }
+    return created
 }
 
 private fun pendingBrowser(
