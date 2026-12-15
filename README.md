@@ -178,7 +178,7 @@ Trzy moduły Gradle, jeden proces:
 - **Router modeli** (`ModelRouter`) — `MODEL_PROVIDER` jest nadpisaniem. Puste: Ollama, a trudne zadanie dowolnego rodzaju idzie do chmury, gdy jest klucz. Nie ma polityki kosztów.
 - **Sub-agenty** — agenci kodu, research i system są w tym procesie. Jedna decyzja wybiera jedną rolę, oddaje jej to jedno zadanie i zwraca jej wynik. Odczyt katalogu jest od razu. Zapis, polecenie i każdy adres czekają na jedno zatwierdzenie. Polecenie rusza w kontenerze, nie na hoście.
 - **MCP** (`McpServerEndpoint`) — `run_command` woła gotowy serwer `mcp-server-commands`, a `fetch_url` oficjalny `mcp-server-fetch`. Oba czekają na zatwierdzenie i działają w osobnych kontenerach.
-- **Pamięć** (`ConversationMemory`) — wypowiedzi czatu w PostgreSQL. Do modelu idzie krótkie podsumowanie i dwie ostatnie wypowiedzi, nie cała historia. Restart procesu agenta tego nie kasuje. Krótkie fakty użytkownika idą osobno do pgvector i wracają w nowej rozmowie, gdy pasują do pytania.
+- **Pamięć** (`ConversationMemory`) — wypowiedzi czatu w PostgreSQL. Do modelu idzie krótkie podsumowanie i dwie ostatnie wypowiedzi, nie cała historia. Restart procesu agenta tego nie kasuje. Krótkie fakty użytkownika idą osobno do pgvector i wracają w nowej rozmowie, gdy pasują do pytania. Fakty nazwanego projektu są trzecią tabelą: pytanie o projekt widzi tylko jego fakty.
 - **Uprawnienia** — poziom jest typem przy zadaniu. Zgoda na zapis pliku wykonuje ten zapis. Zgoda na polecenie uruchamia je w kontenerze. Zgoda na pobranie strony wykonuje to pobranie. Inna zgoda tylko zmienia stan rekordu.
 
 Poza etapem 1: polityka kosztów, Playwright, A2A, scheduler, OpenTelemetry, Kafka, Kubernetes.

@@ -7,6 +7,7 @@ import aiagent.agent.memory.FACT_DIMENSION
 import aiagent.agent.memory.FACT_DUPLICATE_DISTANCE
 import aiagent.agent.memory.FACT_MATCH_DISTANCE
 import aiagent.agent.memory.LastingFacts
+import aiagent.agent.memory.ProjectMemory
 import aiagent.agent.memory.LoggingConversationMemory
 import aiagent.agent.memory.MAX_FACTS
 import aiagent.agent.memory.NoConversationMemory
@@ -30,6 +31,7 @@ fun conversationMemory(env: (String) -> String?): ConversationMemory {
         storeId = "postgres",
         log = database,
         facts = PostgresLastingFacts(database.pool),
+        projects = PostgresProjectMemory(database.pool),
     )
 }
 
@@ -203,6 +205,16 @@ class PostgresConversationLog(
                     ON lasting_fact USING hnsw (embedding vector_cosine_ops)
                     """.trimIndent(),
                 )
+                statement.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS project_fact (
+                        project TEXT NOT NULL,
+                        body TEXT NOT NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                        PRIMARY KEY (project, body)
+                    )
+                    """.trimIndent(),
+                )
             }
         }
     }
@@ -213,10 +225,39 @@ class PostgresConversationLog(
     }
 }
 
-/**
- * Krótkie fakty w pgvector. Wyszukiwanie nie filtruje po rozmowie.
- * Historia czatu zostaje w chat_turn.
- */
+/** Fakty jednego projektu. Osobna tabela, bez rozmowy i bez trwałej wiedzy ogólnej. */
+class PostgresProjectMemory(
+    private val pool: HikariDataSource,
+) : ProjectMemory {
+    override fun remember(project: String, fact: String) {
+        pool.connection.use { connection ->
+            connection.prepareStatement(
+                """
+                INSERT INTO project_fact (project, body) VALUES (?, ?)
+                ON CONFLICT (project, body) DO NOTHING
+                """.trimIndent(),
+            ).use { statement ->
+                statement.setString(1, project)
+                statement.setString(2, fact)
+                statement.executeUpdate()
+            }
+        }
+    }
+
+    override fun factsFor(project: String): List<String> = pool.connection.use { connection ->
+        connection.prepareStatement(
+            "SELECT body FROM project_fact WHERE project = ? ORDER BY created_at, body",
+        ).use { statement ->
+            statement.setString(1, project)
+            statement.executeQuery().use { rows ->
+                val facts = mutableListOf<String>()
+                while (rows.next()) facts += rows.getString(1)
+                facts
+            }
+        }
+    }
+}
+
 class PostgresLastingFacts(
     private val pool: HikariDataSource,
 ) : LastingFacts {

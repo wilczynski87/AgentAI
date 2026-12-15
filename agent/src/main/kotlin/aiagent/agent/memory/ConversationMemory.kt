@@ -35,6 +35,7 @@ class LoggingConversationMemory(
     override val storeId: String,
     private val log: ConversationLog,
     private val facts: LastingFacts = NoLastingFacts,
+    private val projects: ProjectMemory = NoProjectMemory,
 ) : ConversationMemory {
     override fun promptFor(conversationId: String, incoming: List<ChatTurn>): String {
         val stored = log.loadTurns(conversationId)
@@ -42,14 +43,27 @@ class LoggingConversationMemory(
         if (extra.isNotEmpty()) {
             log.appendTurns(conversationId, extra)
         }
-        extra.filter { turn -> turn.role == "user" }
-            .flatMap(::lastingFactsFrom)
-            .forEach(facts::remember)
+        extra.filter { turn -> turn.role == "user" }.forEach { turn ->
+            val projectFact = projectFactFrom(turn)
+            if (projectFact != null) {
+                projects.remember(projectFact.project, projectFact.body)
+            } else {
+                lastingFactsFrom(turn).forEach(facts::remember)
+            }
+        }
         val all = if (extra.isEmpty()) stored else stored + extra
         val (older, recent) = splitConversation(all)
         log.writeSummary(conversationId, conversationSummary(older))
         val latest = all.lastOrNull { turn -> turn.role == "user" }?.content.orEmpty()
-        return renderConversationPrompt(conversationSummary(older), recent, facts.matching(latest))
+        val project = projectNamedIn(latest)
+        val projectFacts = if (project == null) emptyList() else projects.factsFor(project)
+        return renderConversationPrompt(
+            conversationSummary(older),
+            recent,
+            facts.matching(latest),
+            project,
+            projectFacts,
+        )
     }
 
     override fun recordReply(conversationId: String, reply: String) {
@@ -108,10 +122,13 @@ fun renderConversationPrompt(
     summary: String,
     recent: List<ChatTurn>,
     lastingFacts: List<String> = emptyList(),
+    project: String? = null,
+    projectFacts: List<String> = emptyList(),
 ): String = buildString {
     append("To jest kontynuacja rozmowy. Masz krótkie podsumowanie starszych wypowiedzi ")
     append("i kilka ostatnich. Nie dostajesz całej historii. Fakty z podsumowania są prawdziwe. ")
-    append("Trwała wiedza pochodzi z innych rozmów i też jest prawdziwa.")
+    append("Trwała wiedza pochodzi z innych rozmów i też jest prawdziwa. ")
+    append("Wiedza projektu dotyczy tylko nazwanego projektu.")
     if (lastingFacts.isNotEmpty()) {
         append("\n\nTrwała wiedza:\n")
         lastingFacts.forEach { fact ->
@@ -120,6 +137,17 @@ fun renderConversationPrompt(
             append('\n')
         }
         append("Gdy pytanie dotyczy tej wiedzy, odpowiedz nią wprost, jednym zdaniem.\n")
+    }
+    if (!project.isNullOrBlank() && projectFacts.isNotEmpty()) {
+        append("\n\nWiedza projektu ")
+        append(project)
+        append(":\n")
+        projectFacts.forEach { fact ->
+            append("- ")
+            append(fact)
+            append('\n')
+        }
+        append("Odpowiedz tylko wiedzą tego projektu.\n")
     }
     if (summary.isNotBlank()) {
         append("\n\nPodsumowanie:\n")
@@ -138,7 +166,8 @@ fun renderConversationPrompt(
 
 /** Pytanie o zapisaną wiedzę nie jest prośbą o narzędzie. */
 fun answersFromLastingFacts(userTurn: String): Boolean {
-    if (!userTurn.contains("\nTrwała wiedza:\n")) return false
+    val stored = userTurn.contains("\nTrwała wiedza:\n") || userTurn.contains("\nWiedza projektu ")
+    if (!stored) return false
     val latest = userTurn.lineSequence().lastOrNull { line -> line.startsWith("user:") } ?: return false
     return !TOOL_REQUEST.containsMatchIn(latest)
 }
