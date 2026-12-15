@@ -19,6 +19,10 @@ services:
       PORT: "8080"
       # W sieci Compose Ollama ma inną nazwę niż na hoście. To nadpisuje OLLAMA_BASE_URL z .env.
       OLLAMA_BASE_URL: http://ollama:11434
+      # Katalog projektu zamontowany niżej. Puste ALLOWED_FILES_DIR na hoście oznacza katalog procesu.
+      ALLOWED_FILES_DIR: /workspace
+    volumes:
+      - .:/workspace
     depends_on:
       - ollama
 

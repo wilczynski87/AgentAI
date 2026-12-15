@@ -2,7 +2,7 @@
 
 Jeden proces Ktor dla Karola Wilczyńskiego. Główny agent (Koog) bierze wiadomość użytkownika, woła model i oddaje odpowiedź. Domyślnie jest to Ollama. Gdy `MODEL_PROVIDER` jest puste, krótki czat i proste pytania zostają na Ollamie, a trudne zadanie dowolnego rodzaju idzie do OpenRouter (potem do OpenAI, a na końcu do Anthropic): praca wieloetapowa, narzędzia, pliki, system, zatwierdzenia, research albo długa szczegółowa odpowiedź, nie tylko kod. Ustawione `MODEL_PROVIDER` wygrywa z tą regułą. Open WebUI rozmawia z tym procesem jak z API OpenAI. Osobna strona w tym samym procesie zapisuje zgodę albo odmowę na jedną operację.
 
-Jedno narzędzie Kooga, `request_approval`, dopisuje oczekujące zatwierdzenie. Nie wykonuje operacji i nie otwiera przeglądarki. Odpowiedź czatu podaje http://localhost:8080/approvals. Ekran działa też na przykładowej operacji i na endpoincie, który dopisuje kolejne.
+Jedno narzędzie Kooga, `request_approval`, dopisuje oczekujące zatwierdzenie. Nie wykonuje operacji i nie otwiera przeglądarki. Odpowiedź czatu podaje http://localhost:8080/approvals. `read_file` czyta od razu w jednym dozwolonym katalogu. `write_file` tylko prosi o zgodę i zmienia plik dopiero po zatwierdzeniu. Ścieżka poza tym katalogiem jest odmową. Ekran działa też na przykładowej operacji i na endpoincie, który dopisuje kolejne.
 
 ## Wersje
 
@@ -104,9 +104,11 @@ Kontenery widzą się po nazwie usługi. Z hosta Ollama jest pod `http://localho
 
 [http://localhost:8080/approvals](http://localhost:8080/approvals)
 
-Przy starcie leży jedna przykładowa operacja („Przykładowy odczyt notatek”). Przyciski **Zatwierdź** i **Odrzuć** dotyczą jednej operacji. Decyzja zostaje na stronie. Nic poza zapisem się nie wykonuje.
+Przy starcie leży jedna przykładowa operacja („Przykładowy odczyt notatek”). Przyciski **Zatwierdź** i **Odrzuć** dotyczą jednej operacji. Sama decyzja zostaje na stronie. Zapis pliku wykonuje się dopiero tutaj, po zatwierdzeniu.
 
 Gdy użytkownik prosi w czacie o zatwierdzenie, agent woła `request_approval`. Tytuł bierze z prośby. W odpowiedzi jest dokładnie `http://localhost:8080/approvals`. Agent nie otwiera okna przeglądarki.
+
+Odczyt (`read_file`) w katalogu `ALLOWED_FILES_DIR` nie wymaga zgody. Pusta zmienna oznacza katalog procesu. W Compose jest to `/workspace`, czyli zamontowany katalog projektu. Zapis (`write_file`) tworzy jedno oczekujące zatwierdzenie i nie zmienia pliku, dopóki nie zostanie zatwierdzone. `..` i dowiązanie wychodzące poza katalog są odmową.
 
 Nowe oczekujące dopisuje endpoint:
 
@@ -164,7 +166,7 @@ Testy kształtu API, z agentem-zaślepką:
 Trzy moduły Gradle, jeden proces:
 
 - `app` — Ktor: `/v1/chat/completions` (JSON i SSE), `/v1/models`, `/health`, strona `/approvals` i `/api/approvals`.
-- `agent` — główny agent Kooga i narzędzie `request_approval`. Domyślnie Ollama; chmura tylko dla trudnego zadania, chyba że `MODEL_PROVIDER` jest ustawione.
+- `agent` — główny agent Kooga, `request_approval` oraz pliki `read_file` i `write_file`. Domyślnie Ollama; chmura tylko dla trudnego zadania, chyba że `MODEL_PROVIDER` jest ustawione.
 - `core` — typy zadania i poziomu uprawnienia oraz interfejs tablicy decyzji.
 
 ## Tylko szew, jeszcze nie zbudowane
@@ -173,7 +175,6 @@ Trzy moduły Gradle, jeden proces:
 - **Sub-agenty** (`SubAgentKind`: coding, research, system) — sam interfejs, zero implementacji.
 - **MCP** (`McpServerEndpoint`) — miejsce na oficjalny serwer MCP. Klienta nie ma.
 - **Pamięć** (`MemoryStore`) — miejsce na późniejszy magazyn.
-- **Pliki** (`FilesystemGateway`) — miejsce na późniejszy dostęp do dysku.
-- **Uprawnienia** — poziom jest typem przy zadaniu. Nie ma silnika, który by go egzekwował. Zgoda tylko zmienia stan rekordu.
+- **Uprawnienia** — poziom jest typem przy zadaniu. Zgoda na zapis pliku wykonuje ten zapis. Inna zgoda tylko zmienia stan rekordu.
 
 Poza etapem 1: klient MCP, PostgreSQL, pgvector, polityka kosztów, prawdziwe sub-agenty, Playwright, A2A, scheduler, OpenTelemetry, Kafka, Kubernetes.

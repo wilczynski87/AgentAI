@@ -1,8 +1,8 @@
 package aiagent.agent.filesystem
 
 /**
- * Szew dostępu do plików. Etap 1 nie czyta dysku.
- * Późniejszy gotowy serwer plików albo narzędzia z serwera MCP wejdą tutaj.
+ * Dostęp do jednego dozwolonego katalogu.
+ * Odczyt nie wymaga zgody. Zapis czeka na zatwierdzenie.
  */
 interface FilesystemGateway {
     val sourceId: String

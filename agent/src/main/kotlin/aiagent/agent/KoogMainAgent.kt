@@ -6,6 +6,9 @@ import ai.koog.utils.io.use
 import aiagent.agent.approval.ApprovalRecorder
 import aiagent.agent.approval.RequestApprovalTools
 import aiagent.agent.approval.replyWithApprovalPage
+import aiagent.agent.filesystem.FilesystemTools
+import aiagent.agent.filesystem.LocalFilesystem
+import aiagent.agent.filesystem.replyWithFileText
 import aiagent.agent.router.ModelRouter
 import aiagent.agent.router.modelRouter
 import org.slf4j.LoggerFactory
@@ -22,6 +25,7 @@ import org.slf4j.LoggerFactory
 class KoogMainAgent(
     private val router: ModelRouter,
     private val approvals: ApprovalRecorder,
+    private val files: LocalFilesystem,
 ) : MainAgent {
     val providerName: String = router.providerName
     val modelId: String = router.modelId
@@ -31,6 +35,7 @@ class KoogMainAgent(
         val chosen = router.forTurn(userTurn)
         log.info("Wybrany dostawca: {}", chosen.providerName)
         var requested = false
+        var readText: String? = null
         val approvalTools = RequestApprovalTools(
             recorder = { title ->
                 approvals.recordPending(title)
@@ -39,15 +44,23 @@ class KoogMainAgent(
             },
             fallbackTitle = userTurn,
         )
+        val filesystemTools = FilesystemTools(
+            files = files,
+            onRead = { text -> readText = text },
+            onPendingWrite = { requested = true },
+        )
         val agent = AIAgent(
             promptExecutor = chosen.executor(),
             llmModel = chosen.model(),
-            toolRegistry = ToolRegistry { tools(approvalTools) },
+            toolRegistry = ToolRegistry {
+                tools(approvalTools)
+                tools(filesystemTools)
+            },
             systemPrompt = SYSTEM_PROMPT,
             id = "main",
         )
         val reply = agent.use { it.run(userTurn) }
-        return replyWithApprovalPage(reply, requested)
+        return replyWithFileText(replyWithApprovalPage(reply, requested), readText)
     }
 
     companion object {
@@ -55,15 +68,19 @@ class KoogMainAgent(
 
         private const val SYSTEM_PROMPT: String =
             "Jesteś głównym agentem. Odpowiadaj zwięźle w języku użytkownika. " +
-                "Masz jedno narzędzie, request_approval. Użyj go, gdy użytkownik prosi o zatwierdzenie " +
+                "Masz narzędzie request_approval. Użyj go, gdy użytkownik prosi o zatwierdzenie " +
                 "albo o test zatwierdzenia. Tytuł weź z treści prośby. " +
-                "Nie otwierasz przeglądarki i nie pisz, że ją otworzyłeś. " +
+                "Masz read_file i write_file. read_file czytaj od razu i wklej treść pliku. " +
+                "write_file nie zapisuje od razu: plik zmienia się dopiero po zatwierdzeniu. " +
+                "Nie mów, że zapis już się wykonał, i nie otwieraj przeglądarki. " +
                 "Gdy narzędzie zwróci adres http://localhost:8080/approvals, " +
-                "wklej go w odpowiedzi dokładnie w tej postaci."
+                "wklej go w odpowiedzi dokładnie w tej postaci. " +
+                "Gdy narzędzie odmówi ścieżki, powiedz o odmowie i nie wymyślaj treści pliku."
 
         fun fromEnvironment(
             env: (String) -> String? = { name -> System.getenv(name) },
             approvals: ApprovalRecorder,
-        ): KoogMainAgent = KoogMainAgent(modelRouter(env), approvals)
+            files: LocalFilesystem,
+        ): KoogMainAgent = KoogMainAgent(modelRouter(env), approvals, files)
     }
 }

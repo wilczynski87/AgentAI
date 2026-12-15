@@ -1,8 +1,11 @@
 package aiagent.app
 
+import aiagent.agent.filesystem.FileWriteFailed
+import aiagent.agent.filesystem.LocalFilesystem
 import aiagent.core.permission.PermissionLevel
 import aiagent.core.task.AgentTask
 import aiagent.core.task.TaskBoard
+import aiagent.core.task.TaskState
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.withCharset
@@ -42,7 +45,10 @@ data class ApiMessage(
     val message: String,
 )
 
-internal fun Routing.approvalRoutes(board: TaskBoard) {
+internal fun Routing.approvalRoutes(
+    board: TaskBoard,
+    files: LocalFilesystem? = null,
+) {
     get("/approvals") {
         call.respondText(
             renderApprovals(board.list()),
@@ -51,10 +57,10 @@ internal fun Routing.approvalRoutes(board: TaskBoard) {
     }
 
     post("/approvals/{id}/approve") {
-        call.decideAndRedirect(board, call.parameters["id"], approved = true)
+        call.decideAndRedirect(board, files, call.parameters["id"], approved = true)
     }
     post("/approvals/{id}/deny") {
-        call.decideAndRedirect(board, call.parameters["id"], approved = false)
+        call.decideAndRedirect(board, files, call.parameters["id"], approved = false)
     }
 
     route("/api/approvals") {
@@ -81,20 +87,28 @@ internal fun Routing.approvalRoutes(board: TaskBoard) {
             call.respond(HttpStatusCode.Created, created.toResponse())
         }
         post("/{id}/approve") {
-            respondDecision(board, call.parameters["id"], approved = true)
+            respondDecision(board, files, call.parameters["id"], approved = true)
         }
         post("/{id}/deny") {
-            respondDecision(board, call.parameters["id"], approved = false)
+            respondDecision(board, files, call.parameters["id"], approved = false)
         }
     }
 }
 
 private suspend fun io.ktor.server.application.ApplicationCall.decideAndRedirect(
     board: TaskBoard,
+    files: LocalFilesystem?,
     id: String?,
     approved: Boolean,
 ) {
-    if (id == null || board.decide(id, approved) == null) {
+    val task = try {
+        applyApprovalDecision(board, files, id, approved)
+    } catch (_: FileWriteFailed) {
+        application.environment.log.error("Zatwierdzony zapis nie powiódł się")
+        respond(HttpStatusCode.InternalServerError, "Nie udało się zapisać pliku.")
+        return
+    }
+    if (task == null) {
         respond(HttpStatusCode.NotFound, "Nie ma takiej operacji.")
         return
     }
@@ -103,15 +117,36 @@ private suspend fun io.ktor.server.application.ApplicationCall.decideAndRedirect
 
 private suspend fun io.ktor.server.routing.RoutingContext.respondDecision(
     board: TaskBoard,
+    files: LocalFilesystem?,
     id: String?,
     approved: Boolean,
 ) {
-    val task = id?.let { board.decide(it, approved) }
+    val task = try {
+        applyApprovalDecision(board, files, id, approved)
+    } catch (_: FileWriteFailed) {
+        call.application.environment.log.error("Zatwierdzony zapis nie powiódł się")
+        call.respond(HttpStatusCode.InternalServerError, ApiMessage("Nie udało się zapisać pliku."))
+        return
+    }
     if (task == null) {
         call.respond(HttpStatusCode.NotFound, ApiMessage("approval not found"))
         return
     }
     call.respond(task.toResponse())
+}
+
+internal fun applyApprovalDecision(
+    board: TaskBoard,
+    files: LocalFilesystem?,
+    id: String?,
+    approved: Boolean,
+): AgentTask? {
+    if (id == null) return null
+    val current = board.list().firstOrNull { it.id == id } ?: return null
+    if (current.state == TaskState.PENDING_APPROVAL) {
+        if (approved) files?.commitApproved(id) else files?.discard(id)
+    }
+    return board.decide(id, approved)
 }
 
 private fun AgentTask.toResponse(): ApprovalResponse = ApprovalResponse(

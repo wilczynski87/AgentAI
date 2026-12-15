@@ -3,6 +3,9 @@ package aiagent.app
 import aiagent.agent.KoogMainAgent
 import aiagent.agent.MainAgent
 import aiagent.agent.approval.ApprovalRecorder
+import aiagent.agent.filesystem.LocalFilesystem
+import aiagent.agent.filesystem.WriteApprovalSink
+import aiagent.agent.filesystem.allowedFilesRoot
 import aiagent.core.permission.PermissionLevel
 import aiagent.core.task.TaskBoard
 import io.ktor.http.HttpHeaders
@@ -25,13 +28,15 @@ import org.slf4j.LoggerFactory
 fun main() {
     val env = DotEnv.environment()
     val board = InMemoryTaskBoard().withStageOneExample()
-    val agent = KoogMainAgent.fromEnvironment(env, board.asApprovalRecorder())
+    val files = LocalFilesystem(allowedFilesRoot(env), board.asWriteApprovalSink())
+    val agent = KoogMainAgent.fromEnvironment(env, board.asApprovalRecorder(), files)
     val log = LoggerFactory.getLogger("aiagent.app")
     log.info("Dostawca modelu: {} ({})", agent.providerName, agent.modelId)
+    log.info("Katalog plików: {}", files.sourceId)
     agent.startupNote?.let { log.info(it) }
     val port = env("PORT")?.toIntOrNull() ?: 8080
     embeddedServer(Netty, port = port, host = "0.0.0.0") {
-        module(agent = agent, board = board)
+        module(agent = agent, board = board, files = files)
     }.start(wait = true)
 }
 
@@ -42,8 +47,17 @@ fun main() {
 fun Application.module(
     agent: MainAgent? = null,
     board: TaskBoard = InMemoryTaskBoard().withStageOneExample(),
+    files: LocalFilesystem? = null,
 ) {
-    val mainAgent = agent ?: KoogMainAgent.fromEnvironment(approvals = board.asApprovalRecorder())
+    val filesystem = files ?: if (agent == null) {
+        LocalFilesystem(allowedFilesRoot({ name -> System.getenv(name) }), board.asWriteApprovalSink())
+    } else {
+        null
+    }
+    val mainAgent = agent ?: KoogMainAgent.fromEnvironment(
+        approvals = board.asApprovalRecorder(),
+        files = requireNotNull(filesystem),
+    )
     install(ContentNegotiation) {
         json(
             Json {
@@ -72,11 +86,16 @@ fun Application.module(
             call.respondRedirect("/approvals")
         }
         chatRoutes(mainAgent)
-        approvalRoutes(board)
+        approvalRoutes(board, filesystem)
     }
 }
 
-/** To samo miejsce, które czyta strona /approvals. */
+/** To samo miejsce, które czyta strona /approvals. Sama prośba niczego nie wykonuje. */
 fun TaskBoard.asApprovalRecorder(): ApprovalRecorder = ApprovalRecorder { title ->
     submit(title, PermissionLevel.READ, "agent.main")
+}
+
+/** Zapis pliku. Dysk zmienia się dopiero po zatwierdzeniu tego rekordu. */
+fun TaskBoard.asWriteApprovalSink(): WriteApprovalSink = WriteApprovalSink { title ->
+    submit(title, PermissionLevel.WRITE, "agent.main").id
 }
