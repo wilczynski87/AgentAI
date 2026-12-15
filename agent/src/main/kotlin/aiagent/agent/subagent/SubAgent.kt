@@ -1,9 +1,6 @@
 package aiagent.agent.subagent
 
-/**
- * Role w tym samym procesie. Kod i research są wołane przez głównego agenta.
- * System zostaje samą rolą.
- */
+/** Role w tym samym procesie. Główny agent woła kod, research i system. */
 enum class SubAgentKind {
     CODING,
     RESEARCH,

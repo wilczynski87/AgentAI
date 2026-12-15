@@ -9,6 +9,7 @@ import aiagent.agent.router.ModelRouter
 import aiagent.agent.subagent.CodingAgent
 import aiagent.agent.subagent.KoogCodingAgent
 import aiagent.agent.subagent.ResearchAgent
+import aiagent.agent.subagent.SystemAgent
 import aiagent.agent.subagent.isCodingTask
 import aiagent.core.permission.PermissionLevel
 import aiagent.core.task.TaskState
@@ -44,6 +45,7 @@ class CodingAgentTest {
             fetches = PendingFetches(null, unusedSink),
             coding = coding,
             research = idleResearch,
+            system = idleSystem,
         )
         val task = "Ostatnie wypowiedzi:\nuser: Dodaj funkcję w pliku Hello.kt"
         val reply = runBlocking { agent.reply(task) }
@@ -74,6 +76,7 @@ class CodingAgentTest {
                 fetches = PendingFetches(null, board.asFetchApprovalSink()),
                 coding = coding,
                 research = idleResearch,
+                system = idleSystem,
             ), board = board, files = files) }
 
             val reply = runBlocking { coding.handle("Zapisz plik note.txt z treścią: nowa") }
@@ -104,6 +107,10 @@ class CodingAgentTest {
 
     private val idleResearch = object : ResearchAgent {
         override suspend fun handle(task: String): String = "nie-research"
+    }
+
+    private val idleSystem = object : SystemAgent {
+        override suspend fun handle(task: String): String = "nie-system"
     }
 
     private class UnusedRouter : ModelRouter {

@@ -10,6 +10,7 @@ import aiagent.agent.router.ModelRouter
 import aiagent.agent.subagent.CodingAgent
 import aiagent.agent.subagent.KoogResearchAgent
 import aiagent.agent.subagent.ResearchAgent
+import aiagent.agent.subagent.SystemAgent
 import aiagent.agent.subagent.isResearchTask
 import aiagent.core.permission.PermissionLevel
 import aiagent.core.task.TaskState
@@ -97,6 +98,9 @@ class ResearchAgentTest {
             override suspend fun handle(task: String): String = "nie-kod"
         },
         research = research,
+        system = object : SystemAgent {
+            override suspend fun handle(task: String): String = "nie-system"
+        },
     )
 
     private val unusedSink = aiagent.agent.filesystem.WriteApprovalSink { "unused" }
