@@ -2,6 +2,7 @@ package aiagent.agent.router
 
 import ai.koog.prompt.executor.clients.anthropic.AnthropicLLMClient
 import ai.koog.prompt.executor.clients.anthropic.AnthropicModels
+import ai.koog.prompt.executor.clients.openai.OpenAIClientSettings
 import ai.koog.prompt.executor.clients.openai.OpenAILLMClient
 import ai.koog.prompt.executor.clients.openai.OpenAIModels
 import ai.koog.prompt.executor.llms.MultiLLMPromptExecutor
@@ -62,6 +63,15 @@ class ChosenModelRouter(
     private val promptExecutor: PromptExecutor by lazy {
         when (selection.provider) {
             ModelProviderKind.OLLAMA -> MultiLLMPromptExecutor(OllamaClient(selection.ollamaBaseUrl))
+            ModelProviderKind.OPENROUTER -> MultiLLMPromptExecutor(
+                OpenAILLMClient(
+                    apiKey = requireNotNull(selection.apiKey),
+                    settings = OpenAIClientSettings(
+                        baseUrl = OPENROUTER_API_BASE,
+                        chatCompletionsPath = "chat/completions",
+                    ),
+                ),
+            )
             ModelProviderKind.OPENAI -> MultiLLMPromptExecutor(
                 OpenAILLMClient(apiKey = requireNotNull(selection.apiKey)),
             )
@@ -75,6 +85,7 @@ class ChosenModelRouter(
 
     override fun model(): LLModel = when (selection.provider) {
         ModelProviderKind.OLLAMA -> OllamaModels.Meta.LLAMA_3_2.copy(id = selection.modelId)
+        ModelProviderKind.OPENROUTER -> OpenAIModels.Chat.GPT4oMini.copy(id = selection.modelId)
         ModelProviderKind.OPENAI -> OpenAIModels.Chat.GPT4oMini.copy(id = selection.modelId)
         ModelProviderKind.ANTHROPIC -> AnthropicModels.Haiku_4_5.copy(id = selection.modelId)
     }

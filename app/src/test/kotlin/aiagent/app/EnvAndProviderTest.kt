@@ -3,6 +3,7 @@ package aiagent.app
 import aiagent.agent.router.DEFAULT_ANTHROPIC_MODEL
 import aiagent.agent.router.DEFAULT_OLLAMA_MODEL
 import aiagent.agent.router.DEFAULT_OPENAI_MODEL
+import aiagent.agent.router.DEFAULT_OPENROUTER_MODEL
 import aiagent.agent.router.ModelProviderKind
 import aiagent.agent.router.modelRouter
 import aiagent.agent.router.selectModel
@@ -181,6 +182,52 @@ class EnvAndProviderTest {
     }
 
     @Test
+    fun hardTaskPrefersOpenRouterWhenItsKeyExists() {
+        val selection = selectModelForTurn(
+            { name ->
+                when (name) {
+                    "OPENROUTER_API_KEY" -> "test-openrouter"
+                    "OPENAI_API_KEY" -> "test-openai"
+                    "ANTHROPIC_API_KEY" -> "test-anthropic"
+                    "OPENROUTER_MODEL" -> "custom/model"
+                    else -> null
+                }
+            },
+            "Sprawdź stan systemu.",
+        )
+        assertEquals(ModelProviderKind.OPENROUTER, selection.provider)
+        assertEquals("custom/model", selection.modelId)
+        assertEquals("test-openrouter", selection.apiKey)
+    }
+
+    @Test
+    fun explicitOpenRouterUsesKeyAndDefaultModel() {
+        val selection = selectModel { name ->
+            when (name) {
+                "MODEL_PROVIDER" -> "openrouter"
+                "OPENROUTER_API_KEY" -> "test-openrouter"
+                "OPENROUTER_MODEL" -> "  "
+                else -> null
+            }
+        }
+        assertEquals(ModelProviderKind.OPENROUTER, selection.provider)
+        assertEquals(DEFAULT_OPENROUTER_MODEL, selection.modelId)
+        assertEquals("test-openrouter", selection.apiKey)
+        assertNull(selection.startupNote)
+    }
+
+    @Test
+    fun openRouterWithoutKeyStaysOnOllama() {
+        val selection = selectModel { name ->
+            if (name == "MODEL_PROVIDER") "OpenRouter" else null
+        }
+        assertEquals(ModelProviderKind.OLLAMA, selection.provider)
+        assertEquals(ModelProviderKind.OPENROUTER, selection.missingKeyFor)
+        assertTrue(requireNotNull(selection.startupNote).contains("OPENROUTER_API_KEY"))
+        assertNull(selection.apiKey)
+    }
+
+    @Test
     fun hardTaskUsesAnthropicWhenOpenAiKeyIsMissing() {
         val selection = selectModelForTurn(
             { name -> if (name == "ANTHROPIC_API_KEY") "test-anthropic" else null },
@@ -263,12 +310,17 @@ class EnvAndProviderTest {
     @Test
     fun exampleFileKeepsSecretPlaceholdersEmpty() {
         val example = Files.readString(examplePath())
+        assertTrue(example.contains("OPENROUTER_API_KEY="))
+        assertTrue(example.contains("OPENROUTER_MODEL="))
         assertTrue(example.contains("OPENAI_API_KEY="))
         assertTrue(example.contains("ANTHROPIC_API_KEY="))
         assertFalse(example.contains("sk-"))
         example.lineSequence().forEach { line ->
             val body = line.trim()
-            if (body.startsWith("OPENAI_API_KEY=") || body.startsWith("ANTHROPIC_API_KEY=")) {
+            if (body.startsWith("OPENROUTER_API_KEY=") ||
+                body.startsWith("OPENAI_API_KEY=") ||
+                body.startsWith("ANTHROPIC_API_KEY=")
+            ) {
                 assertTrue(body.substringAfter("=").isBlank())
             }
         }

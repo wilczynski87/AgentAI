@@ -1,6 +1,6 @@
 # Agent AI — etap 1
 
-Jeden proces Ktor dla Karola Wilczyńskiego. Główny agent (Koog) bierze wiadomość użytkownika, woła model i oddaje odpowiedź. Domyślnie jest to Ollama. Gdy `MODEL_PROVIDER` jest puste, krótki czat i proste pytania zostają na Ollamie, a trudne zadanie dowolnego rodzaju idzie do OpenAI (albo do Anthropic, gdy nie ma klucza OpenAI): praca wieloetapowa, narzędzia, pliki, system, zatwierdzenia, research albo długa szczegółowa odpowiedź, nie tylko kod. Ustawione `MODEL_PROVIDER` wygrywa z tą regułą. Open WebUI rozmawia z tym procesem jak z API OpenAI. Osobna strona w tym samym procesie zapisuje zgodę albo odmowę na jedną operację.
+Jeden proces Ktor dla Karola Wilczyńskiego. Główny agent (Koog) bierze wiadomość użytkownika, woła model i oddaje odpowiedź. Domyślnie jest to Ollama. Gdy `MODEL_PROVIDER` jest puste, krótki czat i proste pytania zostają na Ollamie, a trudne zadanie dowolnego rodzaju idzie do OpenRouter (potem do OpenAI, a na końcu do Anthropic): praca wieloetapowa, narzędzia, pliki, system, zatwierdzenia, research albo długa szczegółowa odpowiedź, nie tylko kod. Ustawione `MODEL_PROVIDER` wygrywa z tą regułą. Open WebUI rozmawia z tym procesem jak z API OpenAI. Osobna strona w tym samym procesie zapisuje zgodę albo odmowę na jedną operację.
 
 Etap 1 nie uruchamia narzędzi. Ekran zatwierdzeń działa na przykładowej operacji i na endpointcie, który dopisuje kolejne.
 
@@ -25,7 +25,7 @@ Zestaw jest złożony z aktualnych stabilnych wydań, które da się postawić r
 
 ### Koog, nie szkic
 
-W dokumentacji pojawiają się `simpleOllamaAIExecutor`, `simpleOpenAIExecutor` i `simpleAnthropicExecutor`. W stabilnym 1.4.0 tych funkcji nie ma: leżą w artefakcie beta `prompt-executor-llms-all`. Ten projekt używa stabilnego API: `MultiLLMPromptExecutor` oraz `OllamaClient`, `OpenAILLMClient(apiKey)` albo `AnthropicLLMClient(apiKey)`. Id modelu jest kopią stałej z katalogu Kooga (`llama3.2`, `gpt-4o-mini`, `claude-haiku-4-5`), z podmienionym `id`, gdy zmienna modelu jest ustawiona.
+W dokumentacji pojawiają się `simpleOllamaAIExecutor`, `simpleOpenAIExecutor` i `simpleAnthropicExecutor`. W stabilnym 1.4.0 tych funkcji nie ma: leżą w artefakcie beta `prompt-executor-llms-all`. Ten projekt używa stabilnego API: `MultiLLMPromptExecutor` oraz `OllamaClient`, `OpenAILLMClient(apiKey)` albo `AnthropicLLMClient(apiKey)`. OpenRouter to ten sam klient OpenAI z adresem `https://openrouter.ai/api/v1`. Id modelu jest kopią stałej z katalogu Kooga (`llama3.2`, `gpt-4o-mini`, `claude-haiku-4-5`), z podmienionym `id`, gdy zmienna modelu jest ustawiona.
 
 `ollama pull llama3.2` ściąga tag, który Ollama przyjmuje też jako `llama3.2:latest`.
 
@@ -47,7 +47,7 @@ Skopiuj przykład i uzupełnij go na dysku. Plik `.env` jest w `.gitignore` i ni
 cp .env.example .env
 ```
 
-Potem w edytorze, lokalnie, wpisz klucz w linii `OPENAI_API_KEY` albo `ANTHROPIC_API_KEY`. W tym README wartość zostaje pusta:
+Potem w edytorze, lokalnie, wpisz klucz w linii `OPENROUTER_API_KEY`, `OPENAI_API_KEY` albo `ANTHROPIC_API_KEY`. W tym README wartość zostaje pusta:
 
 ```
 MODEL_PROVIDER=openai
@@ -63,7 +63,7 @@ ANTHROPIC_API_KEY=
 ANTHROPIC_MODEL=claude-haiku-4-5
 ```
 
-`MODEL_PROVIDER` przyjmuje `ollama`, `openai` albo `anthropic`. Ustawiona wartość obowiązuje każde wywołanie. Pusta zostawia Ollamę i trudne zadanie, także nieprogramistyczne, idzie do OpenAI, a bez `OPENAI_API_KEY` do Anthropic. Bez klucza chmurowego zostaje Ollama. Nierozpoznana wartość zostawia Ollamę i nie włącza tej reguły. Gdy wybierzesz dostawcę chmurowego, a odpowiadający klucz jest pusty, proces też zostaje przy Ollamie i pisze o tym jedną linię w logu (bez wartości klucza). Pusty `OPENAI_MODEL` oznacza `gpt-4o-mini`, pusty `ANTHROPIC_MODEL` oznacza `claude-haiku-4-5`.
+`MODEL_PROVIDER` przyjmuje `ollama`, `openrouter`, `openai` albo `anthropic`. Ustawiona wartość obowiązuje każde wywołanie. Pusta zostawia Ollamę i trudne zadanie, także nieprogramistyczne, idzie do OpenRouter (`https://openrouter.ai/api/v1`), a bez `OPENROUTER_API_KEY` do OpenAI, potem do Anthropic. Bez klucza chmurowego zostaje Ollama. Nierozpoznana wartość zostawia Ollamę i nie włącza tej reguły. Gdy wybierzesz dostawcę chmurowego, a odpowiadający klucz jest pusty, proces też zostaje przy Ollamie i pisze o tym jedną linię w logu (bez wartości klucza). Pusty `OPENROUTER_MODEL` oznacza `openai/gpt-4o-mini`, pusty `OPENAI_MODEL` oznacza `gpt-4o-mini`, pusty `ANTHROPIC_MODEL` oznacza `claude-haiku-4-5`.
 
 `OPENAI_API_KEY` w `.env` jest kluczem do API OpenAI, którego używa Koog. W Compose Open WebUI ma osobną wartość `local-dev`: to tylko hasło, którym panel woła nasz proces. Nie wstawiaj tam klucza OpenAI ani Anthropic.
 
