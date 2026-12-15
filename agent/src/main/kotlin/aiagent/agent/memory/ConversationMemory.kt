@@ -119,6 +119,7 @@ fun renderConversationPrompt(
             append(fact)
             append('\n')
         }
+        append("Gdy pytanie dotyczy tej wiedzy, odpowiedz nią wprost, jednym zdaniem.\n")
     }
     if (summary.isNotBlank()) {
         append("\n\nPodsumowanie:\n")
@@ -134,6 +135,17 @@ fun renderConversationPrompt(
         }
     }
 }.trim()
+
+/** Pytanie o zapisaną wiedzę nie jest prośbą o narzędzie. */
+fun answersFromLastingFacts(userTurn: String): Boolean {
+    if (!userTurn.contains("\nTrwała wiedza:\n")) return false
+    val latest = userTurn.lineSequence().lastOrNull { line -> line.startsWith("user:") } ?: return false
+    return !TOOL_REQUEST.containsMatchIn(latest)
+}
+
+private val TOOL_REQUEST = Regex(
+    """(?i)\b(plik|polecen\w*|komend\w*|terminal|stron\w*|http|zatwierdz\w*|approval|pobierz|zapisz|uruchom|fetch|write_file|read_file)\b""",
+)
 
 private fun firstLine(content: String): String =
     content.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(FIRST_LINE).orEmpty()

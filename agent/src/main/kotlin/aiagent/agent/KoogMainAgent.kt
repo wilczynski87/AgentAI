@@ -16,6 +16,7 @@ import aiagent.agent.mcp.FetchTools
 import aiagent.agent.mcp.PendingFetches
 import aiagent.agent.mcp.PendingShellCommands
 import aiagent.agent.mcp.ShellTools
+import aiagent.agent.memory.answersFromLastingFacts
 import aiagent.agent.router.ModelRouter
 import aiagent.agent.router.modelRouter
 import org.slf4j.LoggerFactory
@@ -68,14 +69,17 @@ class KoogMainAgent(
         )
         val shellTools = ShellTools(commands) { requested = true }
         val fetchTools = FetchTools(fetches) { requested = true }
+        val recall = answersFromLastingFacts(userTurn)
         val agent = AIAgent(
             promptExecutor = chosen.executor(),
             llmModel = chosen.model(),
             toolRegistry = ToolRegistry {
-                tools(approvalTools)
-                tools(filesystemTools)
-                tools(shellTools)
-                tools(fetchTools)
+                if (!recall) {
+                    tools(approvalTools)
+                    tools(filesystemTools)
+                    tools(shellTools)
+                    tools(fetchTools)
+                }
             },
             systemPrompt = SYSTEM_PROMPT,
             id = "main",

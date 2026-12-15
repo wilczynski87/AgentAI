@@ -4,6 +4,7 @@ import aiagent.agent.memory.ChatTurn
 import aiagent.agent.memory.ConversationLog
 import aiagent.agent.memory.InMemoryLastingFacts
 import aiagent.agent.memory.LoggingConversationMemory
+import aiagent.agent.memory.answersFromLastingFacts
 import aiagent.agent.memory.cosineDistance
 import aiagent.agent.memory.embedFact
 import aiagent.agent.memory.lastingFactsFrom
@@ -25,6 +26,7 @@ class LastingFactTest {
 
         assertTrue(prompt.contains("osm-9921"))
         assertTrue(prompt.contains("Trwała wiedza:"))
+        assertTrue(answersFromLastingFacts(prompt))
         assertFalse(historyB.load("rozmowa-b").any { turn -> turn.content.contains("osm-9921") })
         assertTrue(historyA.load("rozmowa-a").any { turn -> turn.content.contains("osm-9921") })
     }
