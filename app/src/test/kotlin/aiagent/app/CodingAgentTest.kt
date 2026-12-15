@@ -8,6 +8,7 @@ import aiagent.agent.mcp.PendingShellCommands
 import aiagent.agent.router.ModelRouter
 import aiagent.agent.subagent.CodingAgent
 import aiagent.agent.subagent.KoogCodingAgent
+import aiagent.agent.subagent.ResearchAgent
 import aiagent.agent.subagent.isCodingTask
 import aiagent.core.permission.PermissionLevel
 import aiagent.core.task.TaskState
@@ -42,6 +43,7 @@ class CodingAgentTest {
             commands = PendingShellCommands(null, unusedSink),
             fetches = PendingFetches(null, unusedSink),
             coding = coding,
+            research = idleResearch,
         )
         val task = "Ostatnie wypowiedzi:\nuser: Dodaj funkcję w pliku Hello.kt"
         val reply = runBlocking { agent.reply(task) }
@@ -71,6 +73,7 @@ class CodingAgentTest {
                 commands = PendingShellCommands(null, board.asCommandApprovalSink()),
                 fetches = PendingFetches(null, board.asFetchApprovalSink()),
                 coding = coding,
+                research = idleResearch,
             ), board = board, files = files) }
 
             val reply = runBlocking { coding.handle("Zapisz plik note.txt z treścią: nowa") }
@@ -98,6 +101,10 @@ class CodingAgentTest {
     }
 
     private val unusedSink = aiagent.agent.filesystem.WriteApprovalSink { "unused" }
+
+    private val idleResearch = object : ResearchAgent {
+        override suspend fun handle(task: String): String = "nie-research"
+    }
 
     private class UnusedRouter : ModelRouter {
         override val providerName: String = "unused"

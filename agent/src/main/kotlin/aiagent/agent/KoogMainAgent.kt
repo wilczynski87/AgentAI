@@ -21,7 +21,10 @@ import aiagent.agent.router.ModelRouter
 import aiagent.agent.router.modelRouter
 import aiagent.agent.subagent.CodingAgent
 import aiagent.agent.subagent.KoogCodingAgent
+import aiagent.agent.subagent.KoogResearchAgent
+import aiagent.agent.subagent.ResearchAgent
 import aiagent.agent.subagent.isCodingTask
+import aiagent.agent.subagent.isResearchTask
 import org.slf4j.LoggerFactory
 
 /**
@@ -41,6 +44,7 @@ class KoogMainAgent(
     private val fetches: PendingFetches,
     private val results: OperationResults = NoApprovedResults,
     private val coding: CodingAgent,
+    private val research: ResearchAgent,
 ) : MainAgent {
     val providerName: String = router.providerName
     val modelId: String = router.modelId
@@ -57,6 +61,10 @@ class KoogMainAgent(
         if (isCodingTask(userTurn) && !answersFromLastingFacts(userTurn)) {
             log.info("Główny agent oddaje zadanie agentowi kodu")
             return coding.handle(userTurn)
+        }
+        if (isResearchTask(userTurn) && !answersFromLastingFacts(userTurn)) {
+            log.info("Główny agent oddaje zadanie agentowi research")
+            return research.handle(userTurn)
         }
         val chosen = router.forTurn(userTurn)
         log.info("Wybrany dostawca: {}", chosen.providerName)
@@ -135,6 +143,7 @@ class KoogMainAgent(
                 fetches = fetches,
                 results = results,
                 coding = KoogCodingAgent(router, files, commands),
+                research = KoogResearchAgent(router, fetches),
             )
         }
     }
