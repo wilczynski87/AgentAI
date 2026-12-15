@@ -45,7 +45,8 @@ internal fun renderApprovals(tasks: List<AgentTask>): String {
         <body>
           <main>
             <h1>Zatwierdzenia</h1>
-            <p class="lead">Jedna operacja, jedna decyzja. Czat jest w Open WebUI
+            <p class="lead">Jedna operacja, jedna decyzja. Podgląd agentów jest na
+              <a href="/panel">panelu</a>. Czat jest w Open WebUI
               (<a href="http://localhost:3000">localhost:3000</a>, model <code>agent.main</code>).
               Odczyt pliku w dozwolonym katalogu nie czeka na zgodę. Zapis pliku czeka tutaj
               i wykonuje się dopiero po zatwierdzeniu. Polecenie czeka tutaj i rusza w kontenerze

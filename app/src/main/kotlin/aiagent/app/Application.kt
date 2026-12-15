@@ -20,9 +20,12 @@ import aiagent.agent.memory.NoConversationMemory
 import aiagent.agent.schedule.ReminderScheduler
 import aiagent.core.permission.PermissionLevel
 import aiagent.core.task.TaskBoard
+import aiagent.core.task.TaskState
+import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.withCharset
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
@@ -32,6 +35,7 @@ import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.cors.routing.CORS
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondRedirect
+import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import io.ktor.server.application.ApplicationStopped
@@ -166,6 +170,7 @@ fun Application.module(
         allowMethod(HttpMethod.Post)
         allowMethod(HttpMethod.Options)
     }
+    val schedule = reminderLoop(reminders)
     routing {
         get("/health") {
             call.respond(HealthResponse(status = "ok"))
@@ -176,7 +181,14 @@ fun Application.module(
         get("/") {
             call.respondRedirect("/approvals")
         }
-        chatRoutes(mainAgent, conversation, reminderLoop(reminders))
+        get("/panel") {
+            val pending = board.list().filter { it.state == TaskState.PENDING_APPROVAL }
+            call.respondText(
+                renderPanel(pending, schedule.current()),
+                ContentType.Text.Html.withCharset(Charsets.UTF_8),
+            )
+        }
+        chatRoutes(mainAgent, conversation, schedule)
         approvalRoutes(board, listOfNotNull<ApprovalEffect>(filesystem, shell, pages, tabs))
     }
 }

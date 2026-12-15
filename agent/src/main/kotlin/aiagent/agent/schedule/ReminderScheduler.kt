@@ -9,6 +9,13 @@ data class ReminderRequest(
     val text: String,
 )
 
+/** Przypomnienie widoczne na panelu. Nie zdejmuje go z harmonogramu. */
+data class ReminderView(
+    val text: String,
+    val conversationId: String,
+    val ready: Boolean,
+)
+
 /**
  * Jedno przypomnienie w tym procesie, bez kolejki zewnętrznej.
  * [stage] nie oddaje wyniku. [tick] zapisuje go przy czasie, a [claim]
@@ -50,6 +57,19 @@ class ReminderScheduler(
             ready.getOrPut(fired.conversationId) { mutableListOf() }.add(fired.text)
         }
         log.info("przypomnienie jest gotowe")
+    }
+
+    fun current(): List<ReminderView> {
+        tick()
+        return synchronized(gate) {
+            val pending = waiting.map { item ->
+                ReminderView(item.text, item.conversationId, ready = false)
+            }
+            val fired = ready.flatMap { (conversationId, texts) ->
+                texts.map { text -> ReminderView(text, conversationId, ready = true) }
+            }
+            pending + fired
+        }
     }
 
     fun claim(conversationId: String): String? {

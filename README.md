@@ -169,7 +169,7 @@ Testy kształtu API, z agentem-zaślepką:
 
 Trzy moduły Gradle, jeden proces:
 
-- `app` — Ktor: `/v1/chat/completions` (JSON i SSE), `/v1/models`, `/health`, strona `/approvals` i `/api/approvals`.
+- `app` — Ktor: `/v1/chat/completions` (JSON i SSE), `/v1/models`, `/health`, strona `/approvals` i `/api/approvals`, panel `/panel`. Czat zostaje w Open WebUI.
 - `agent` — główny agent Kooga oraz agenci kodu, research i system w tym samym procesie, `request_approval`, pliki `read_file` i `write_file`, `run_command`, `fetch_url` oraz przeglądarka Playwright. Domyślnie Ollama; chmura tylko dla trudnego zadania, chyba że `MODEL_PROVIDER` jest ustawione.
 - `core` — typy zadania i poziomu uprawnienia oraz interfejs tablicy decyzji.
 
