@@ -66,7 +66,7 @@ fun peerTask(text: String, ids: () -> String = { UUID.randomUUID().toString() })
 
 /** `null`, gdy to nie jest prośba o jedno zadanie dla peera. */
 fun peerTaskText(message: String): String? {
-    val trimmed = message.trim()
+    val trimmed = latestUserLine(message)
     val match = PEER_ASK.find(trimmed.foldPolish()) ?: return null
     val text = trimmed.substring(match.groups[1]!!.range.first).trim()
     if (text.isEmpty() || text.length > MAX_TEXT || '\u0000' in text) return null
@@ -74,7 +74,11 @@ fun peerTaskText(message: String): String? {
 }
 
 fun isPeerTask(message: String): Boolean =
-    message.trim().foldPolish().startsWith("wyslij do peera:")
+    latestUserLine(message).foldPolish().startsWith("wyslij do peera:")
+
+private fun latestUserLine(message: String): String =
+    message.lineSequence().lastOrNull { line -> line.startsWith("user:") }?.removePrefix("user:")?.trim()
+        ?: message.trim()
 
 private fun String.foldPolish(): String = lowercase()
     .replace('ą', 'a')

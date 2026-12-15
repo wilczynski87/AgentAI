@@ -39,7 +39,9 @@ class A2ATest {
             peers = LoopbackExchange(peer),
         )
 
-        val reply = runBlocking { agent.reply("Wyślij do peera: latarnia-a2a") }
+        val reply = runBlocking {
+            agent.reply("Ostatnie wypowiedzi:\nuser: Wyślij do peera: latarnia-a2a\n")
+        }
 
         assertEquals("Odpowiedź peera: latarnia-a2a", reply)
         val task = seen.single()
