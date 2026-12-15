@@ -19,6 +19,9 @@ import aiagent.agent.mcp.ShellTools
 import aiagent.agent.memory.answersFromLastingFacts
 import aiagent.agent.router.ModelRouter
 import aiagent.agent.router.modelRouter
+import aiagent.agent.subagent.CodingAgent
+import aiagent.agent.subagent.KoogCodingAgent
+import aiagent.agent.subagent.isCodingTask
 import org.slf4j.LoggerFactory
 
 /**
@@ -37,6 +40,7 @@ class KoogMainAgent(
     private val commands: PendingShellCommands,
     private val fetches: PendingFetches,
     private val results: OperationResults = NoApprovedResults,
+    private val coding: CodingAgent,
 ) : MainAgent {
     val providerName: String = router.providerName
     val modelId: String = router.modelId
@@ -49,6 +53,10 @@ class KoogMainAgent(
             val reply = formatApprovedResults(ready)
             results.markReported(ready.map { it.id })
             return reply
+        }
+        if (isCodingTask(userTurn) && !answersFromLastingFacts(userTurn)) {
+            log.info("Główny agent oddaje zadanie agentowi kodu")
+            return coding.handle(userTurn)
         }
         val chosen = router.forTurn(userTurn)
         log.info("Wybrany dostawca: {}", chosen.providerName)
@@ -117,6 +125,17 @@ class KoogMainAgent(
             commands: PendingShellCommands,
             fetches: PendingFetches,
             results: OperationResults = NoApprovedResults,
-        ): KoogMainAgent = KoogMainAgent(modelRouter(env), approvals, files, commands, fetches, results)
+        ): KoogMainAgent {
+            val router = modelRouter(env)
+            return KoogMainAgent(
+                router = router,
+                approvals = approvals,
+                files = files,
+                commands = commands,
+                fetches = fetches,
+                results = results,
+                coding = KoogCodingAgent(router, files, commands),
+            )
+        }
     }
 }

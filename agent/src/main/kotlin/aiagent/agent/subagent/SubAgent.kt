@@ -1,8 +1,8 @@
 package aiagent.agent.subagent
 
 /**
- * Miejsce na późniejszego sub-agenta. Etap 1 nie tworzy tych ról i ich nie woła.
- * Pakiet da się wyjąć do osobnego modułu, gdy pojawią się prawdziwe agenty.
+ * Role w tym samym procesie. Kod jest wołany przez głównego agenta.
+ * Research i system zostają samą rolą.
  */
 enum class SubAgentKind {
     CODING,
