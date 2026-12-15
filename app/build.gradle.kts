@@ -16,6 +16,8 @@ dependencies {
     implementation(libs.ktor.serialization.kotlinx.json)
     implementation(libs.ktor.server.cors)
     implementation(libs.slf4j.api)
+    implementation(libs.postgresql)
+    implementation(libs.hikari)
     runtimeOnly(libs.logback.classic)
 
     testImplementation(platform(libs.junit.bom))
