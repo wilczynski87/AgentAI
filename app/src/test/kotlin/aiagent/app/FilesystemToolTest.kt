@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test
 
 class FilesystemToolTest {
     @Test
-    fun readInsideNeedsNoApprovalAndOutsideIsRefused() {
+    fun readInsideNeedsNoApprovalAndOutsideWaits() {
         withRoot { root, files, board ->
             Files.writeString(root.resolve("README.md"), "Agent AI — etap 1\n")
             val read = files.read("README.md")
@@ -35,11 +35,14 @@ class FilesystemToolTest {
             try {
                 Files.writeString(outside.resolve("secret.txt"), "poza-katalogiem")
                 val escaped = files.read(outside.resolve("secret.txt").toString())
-                assertTrue(escaped is FileOutcome.Refused)
-                assertFalse((escaped as FileOutcome.Refused).message.contains("poza-katalogiem"))
+                assertTrue(escaped is FileOutcome.PendingRead)
+                assertFalse((escaped as FileOutcome.PendingRead).message.contains("poza-katalogiem"))
                 val parent = files.read("../secret.txt")
-                assertTrue(parent is FileOutcome.Refused)
-                assertTrue(board.list().isEmpty())
+                assertTrue(parent is FileOutcome.PendingRead)
+                assertEquals(2, board.list().size)
+                assertTrue(board.list().all { it.state == TaskState.PENDING_APPROVAL })
+                assertTrue(board.list().all { it.requiredPermission == PermissionLevel.READ })
+                assertTrue(board.list().all { it.output == null })
             } finally {
                 deleteTree(outside)
             }
@@ -56,21 +59,75 @@ class FilesystemToolTest {
                 Files.writeString(outside.resolve("secret.txt"), "poza-katalogiem")
                 Files.createSymbolicLink(root.resolve("link.txt"), outside.resolve("secret.txt"))
                 val linked = files.read("link.txt")
-                assertTrue(linked is FileOutcome.Refused)
-                assertFalse((linked as FileOutcome.Refused).message.contains("poza-katalogiem"))
+                assertTrue(linked is FileOutcome.PendingRead)
+                assertFalse((linked as FileOutcome.PendingRead).message.contains("poza-katalogiem"))
 
                 Files.writeString(sibling.resolve("x.txt"), "obok")
                 val neighbor = files.read(sibling.resolve("x.txt").toString())
-                assertTrue(neighbor is FileOutcome.Refused)
-                assertTrue(board.list().isEmpty())
+                assertTrue(neighbor is FileOutcome.PendingRead)
+                assertEquals("poza-katalogiem", Files.readString(outside.resolve("secret.txt")))
                 assertFalse(Files.exists(outside.resolve("written.txt")))
                 val staged = files.stageWrite("link.txt", "nie-zapisuj")
-                assertTrue(staged is FileOutcome.Refused)
-                assertTrue(board.list().isEmpty())
+                assertTrue(staged is FileOutcome.PendingWrite)
+                assertEquals("poza-katalogiem", Files.readString(outside.resolve("secret.txt")))
+                assertTrue(board.list().all { it.state == TaskState.PENDING_APPROVAL })
+                assertTrue(board.list().all { it.output == null })
             } finally {
                 deleteTree(outside)
                 deleteTree(sibling)
             }
+        }
+    }
+
+    @Test
+    fun outsideReadAndWriteRunOnlyAfterApproval() = testApplication {
+        val root = Files.createTempDirectory("project-files")
+        val outside = Files.createTempDirectory("outside-one")
+        try {
+            Files.writeString(root.resolve("inside.txt"), "w-srodku")
+            val secret = outside.resolve("secret.txt")
+            Files.writeString(secret, "poza-katalogiem")
+            val board = InMemoryTaskBoard()
+            val files = filesystem(root, board)
+            application { module(agent = MainAgent { "nieużyte" }, board = board, files = files) }
+
+            val inside = files.read("inside.txt")
+            assertTrue(inside is FileOutcome.Read)
+            assertEquals("w-srodku", (inside as FileOutcome.Read).text)
+            assertTrue(board.list().isEmpty())
+
+            val escaped = files.read(secret.toString())
+            assertTrue(escaped is FileOutcome.PendingRead)
+            assertFalse((escaped as FileOutcome.PendingRead).message.contains("poza-katalogiem"))
+            val pending = board.list().single()
+            assertEquals(TaskState.PENDING_APPROVAL, pending.state)
+            assertEquals(PermissionLevel.READ, pending.requiredPermission)
+            assertEquals(null, pending.output)
+
+            val approved = client.post("/api/approvals/${pending.id}/approve")
+            assertEquals(HttpStatusCode.OK, approved.status)
+            val done = board.list().single()
+            assertEquals(TaskState.APPROVED, done.state)
+            assertEquals("poza-katalogiem", done.output)
+
+            val target = outside.resolve("written.txt")
+            val staged = files.stageWrite(target.toString(), "po-zgodzie")
+            assertTrue(staged is FileOutcome.PendingWrite)
+            assertFalse(Files.exists(target))
+            val write = board.list().single { it.state == TaskState.PENDING_APPROVAL }
+            assertEquals(PermissionLevel.WRITE, write.requiredPermission)
+            val writeApproved = client.post("/api/approvals/${write.id}/approve")
+            assertEquals(HttpStatusCode.OK, writeApproved.status)
+            assertEquals("po-zgodzie", Files.readString(target))
+
+            val note = root.resolve("note.txt")
+            Files.writeString(note, "stara")
+            val insideWrite = files.stageWrite("note.txt", "nowa")
+            assertTrue(insideWrite is FileOutcome.PendingWrite)
+            assertEquals("stara", Files.readString(note))
+        } finally {
+            deleteTree(root)
+            deleteTree(outside)
         }
     }
 
@@ -158,7 +215,7 @@ class FilesystemToolTest {
     }
 
     private fun filesystem(root: Path, board: InMemoryTaskBoard): LocalFilesystem =
-        LocalFilesystem(root, board.asWriteApprovalSink())
+        projectFilesystem(root, board)
 
     private fun deleteTree(root: Path) {
         if (!Files.exists(root)) return

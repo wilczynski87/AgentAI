@@ -1,6 +1,7 @@
 package aiagent.app
 
 import aiagent.agent.approval.ApprovalEffect
+import aiagent.agent.filesystem.FileReadFailed
 import aiagent.agent.filesystem.FileWriteFailed
 import aiagent.agent.trace.AgentTraces
 import aiagent.agent.mcp.BrowserFailed
@@ -112,6 +113,10 @@ private suspend fun io.ktor.server.application.ApplicationCall.decideAndRedirect
         application.environment.log.error("Zatwierdzony zapis nie powiódł się")
         respond(HttpStatusCode.InternalServerError, "Nie udało się zapisać pliku.")
         return
+    } catch (_: FileReadFailed) {
+        application.environment.log.error("Zatwierdzony odczyt poza katalogiem nie powiódł się")
+        respond(HttpStatusCode.InternalServerError, "Nie udało się odczytać pliku.")
+        return
     } catch (_: ShellCommandFailed) {
         application.environment.log.error("Zatwierdzone polecenie nie powiodło się")
         respond(HttpStatusCode.InternalServerError, "Nie udało się wykonać polecenia.")
@@ -143,6 +148,10 @@ private suspend fun io.ktor.server.routing.RoutingContext.respondDecision(
     } catch (_: FileWriteFailed) {
         call.application.environment.log.error("Zatwierdzony zapis nie powiódł się")
         call.respond(HttpStatusCode.InternalServerError, ApiMessage("Nie udało się zapisać pliku."))
+        return
+    } catch (_: FileReadFailed) {
+        call.application.environment.log.error("Zatwierdzony odczyt poza katalogiem nie powiódł się")
+        call.respond(HttpStatusCode.InternalServerError, ApiMessage("Nie udało się odczytać pliku."))
         return
     } catch (_: ShellCommandFailed) {
         call.application.environment.log.error("Zatwierdzone polecenie nie powiodło się")

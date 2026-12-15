@@ -54,7 +54,7 @@ fun main() {
     val env = DotEnv.environment()
     AgentTraces.install(env)
     val board = InMemoryTaskBoard().withStageOneExample()
-    val files = LocalFilesystem(allowedFilesRoot(env), board.asWriteApprovalSink())
+    val files = projectFilesystem(allowedFilesRoot(env), board)
     val commands = pendingCommands(env, board)
     val fetches = pendingFetches(env, board)
     val browser = pendingBrowser(env, board)
@@ -124,7 +124,7 @@ fun Application.module(
     reminders: ReminderScheduler? = null,
 ) {
     val filesystem = files ?: if (agent == null) {
-        LocalFilesystem(allowedFilesRoot({ name -> System.getenv(name) }), board.asWriteApprovalSink())
+        projectFilesystem(allowedFilesRoot({ name -> System.getenv(name) }), board)
     } else {
         null
     }
@@ -244,10 +244,23 @@ fun TaskBoard.asApprovalRecorder(): ApprovalRecorder = ApprovalRecorder { title 
     submit(title, PermissionLevel.READ, "agent.main")
 }
 
+/** Odczyt poza katalogiem projektu. Plik jest czytany dopiero po zatwierdzeniu tego rekordu. */
+fun TaskBoard.asReadApprovalSink(): WriteApprovalSink = WriteApprovalSink { title ->
+    submit(title, PermissionLevel.READ, "agent.main").id
+}
+
 /** Zapis pliku. Dysk zmienia się dopiero po zatwierdzeniu tego rekordu. */
 fun TaskBoard.asWriteApprovalSink(): WriteApprovalSink = WriteApprovalSink { title ->
     submit(title, PermissionLevel.WRITE, "agent.main").id
 }
+
+/** Katalog projektu oraz odczyty poza nim. Odczyt w środku jest od razu. */
+fun projectFilesystem(root: java.nio.file.Path, board: TaskBoard): LocalFilesystem = LocalFilesystem(
+    root,
+    board.asWriteApprovalSink(),
+    board.asReadApprovalSink(),
+    onOutput = { id, output -> board.recordOutput(id, output) },
+)
 
 /** Polecenie. Proces rusza dopiero po zatwierdzeniu tego rekordu, w kontenerze. */
 fun TaskBoard.asCommandApprovalSink(): WriteApprovalSink = WriteApprovalSink { title ->

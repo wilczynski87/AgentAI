@@ -41,6 +41,7 @@ class KoogCodingAgent(
             files = files,
             onRead = { text -> readText = text },
             onPendingWrite = { requested = true },
+            onPendingRead = { requested = true },
         )
         val shellTools = ShellTools(commands) { requested = true }
         val chosen = router.forTurn(task)
@@ -61,9 +62,10 @@ class KoogCodingAgent(
     private companion object {
         private val log = LoggerFactory.getLogger(KoogCodingAgent::class.java)
         private const val SYSTEM_PROMPT: String =
-            "Jesteś agentem kodu. Pracujesz tylko w dozwolonym katalogu. " +
-                "read_file czytaj od razu. write_file i run_command tylko proszą o zatwierdzenie " +
-                "i nic nie zmieniają wcześniej. Nie mów, że zapis albo polecenie już się wykonały."
+            "Jesteś agentem kodu. Odczyt w katalogu projektu jest od razu. " +
+                "Zapis w katalogu oraz odczyt i zapis poza nim tylko proszą o zatwierdzenie " +
+                "i nic nie zmieniają wcześniej. run_command też tylko prosi o zatwierdzenie. " +
+                "Nie mów, że zapis, odczyt poza katalogiem albo polecenie już się wykonały."
     }
 }
 

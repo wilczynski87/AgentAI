@@ -107,6 +107,7 @@ class KoogMainAgent(
             files = files,
             onRead = { text -> readText = text },
             onPendingWrite = { requested = true },
+            onPendingRead = { requested = true },
         )
         val shellTools = ShellTools(commands) { requested = true }
         val fetchTools = FetchTools(fetches) { requested = true }
@@ -146,7 +147,9 @@ class KoogMainAgent(
                 "Nie mów, że zapis, polecenie albo strona już się wykonały, i nie otwieraj przeglądarki. " +
                 "Gdy narzędzie zwróci adres http://localhost:8080/approvals, " +
                 "wklej go w odpowiedzi dokładnie w tej postaci. " +
-                "Gdy narzędzie odmówi ścieżki, powiedz o odmowie i nie wymyślaj treści pliku. " +
+                "Gdy narzędzie odmówi pustej ścieżki, powiedz o odmowie i nie wymyślaj treści pliku. " +
+                "Ścieżka poza katalogiem projektu nie jest odmową: odczyt i zapis czekają na jedno zatwierdzenie " +
+                "i nic nie robią wcześniej. " +
                 "Dostajesz podsumowanie starszych wypowiedzi i kilka ostatnich, nie całą historię. " +
                 "Fakty z podsumowania są prawdziwe. " +
                 "Dostajesz też trwałą wiedzę z innych rozmów. Te fakty są prawdziwe."

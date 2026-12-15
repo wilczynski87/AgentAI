@@ -15,72 +15,56 @@ import java.util.ArrayDeque
 sealed interface FileOutcome {
     data class Read(val text: String) : FileOutcome
     data class Refused(val message: String) : FileOutcome
+    data class PendingRead(val message: String) : FileOutcome
     data class PendingWrite(val message: String) : FileOutcome
 }
 
 class FileWriteFailed : Exception()
 
+class FileReadFailed : Exception()
+
 /**
- * Pliki tylko w jednym katalogu. Ścieżka poza nim, także przez `..` i dowiązanie, jest odmową.
- * Zapis trafia do zatwierdzeń i zmienia dysk dopiero w [commitApproved].
+ * Odczyt w katalogu projektu jest od razu. Zapis w nim czeka na jedną zgodę.
+ * Ścieżka poza katalogiem, także przez `..` i dowiązanie, nie jest odmową:
+ * odczyt albo zapis dostaje jedno oczekujące zatwierdzenie i rusza dopiero w [commitApproved].
  */
 class LocalFilesystem(
     root: Path,
     private val approvals: WriteApprovalSink,
+    private val outsideReads: WriteApprovalSink = approvals,
+    private val onOutput: (id: String, output: String) -> Unit = { _, _ -> },
 ) : FilesystemGateway, ApprovalEffect {
     private val root: Path = root.toAbsolutePath().normalize()
-    private val pending = LinkedHashMap<String, StagedWrite>()
+    private val pending = LinkedHashMap<String, Staged>()
     private val gate = Any()
 
     override val sourceId: String = this.root.toString()
 
     fun read(path: String): FileOutcome {
-        val target = try {
-            resolve(path)
+        val located = try {
+            locate(path)
         } catch (_: FileRefused) {
-            log.info("read_file odmówił ścieżki poza dozwolonym katalogiem")
-            return FileOutcome.Refused(OUTSIDE)
+            log.info("read_file odmówił nieprawidłowej ścieżki")
+            return FileOutcome.Refused(INVALID)
         }
-        return try {
-            if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS) && !Files.exists(target)) {
-                FileOutcome.Refused(MISSING)
-            } else if (!Files.isRegularFile(target)) {
-                FileOutcome.Refused(NOT_A_FILE)
-            } else if (Files.size(target) > MAX_BYTES) {
-                FileOutcome.Refused(TOO_LARGE)
-            } else {
-                log.info("read_file odczytał plik w dozwolonym katalogu")
-                FileOutcome.Read(Files.readString(target, UTF_8))
-            }
-        } catch (_: IOException) {
-            FileOutcome.Refused(UNREADABLE)
+        return when (located) {
+            is Location.Inside -> readInside(located.real)
+            is Location.Outside -> stageOutsideRead(located.real)
         }
     }
 
     fun stageWrite(path: String, content: String): FileOutcome {
         if (content.length > MAX_CHARS) return FileOutcome.Refused(TOO_LARGE)
-        val relative = try {
-            relativeInside(resolve(path))
+        val located = try {
+            locate(path)
         } catch (_: FileRefused) {
-            log.info("write_file odmówił ścieżki poza dozwolonym katalogiem")
-            return FileOutcome.Refused(OUTSIDE)
-        } catch (_: IOException) {
-            return FileOutcome.Refused(OUTSIDE)
+            log.info("write_file odmówił nieprawidłowej ścieżki")
+            return FileOutcome.Refused(INVALID)
         }
-        val target = try {
-            resolve(relative)
-        } catch (_: FileRefused) {
-            return FileOutcome.Refused(OUTSIDE)
+        return when (located) {
+            is Location.Inside -> stageInsideWrite(located.real, content)
+            is Location.Outside -> stageOutsideWrite(located.real, content)
         }
-        if (Files.isDirectory(target)) return FileOutcome.Refused(NOT_A_FILE)
-        val id = approvals.record("Zapis pliku ${relative.take(TITLE_LIMIT)}")
-        synchronized(gate) {
-            pending[id] = StagedWrite(relative, content)
-        }
-        log.info("write_file czeka na zatwierdzenie")
-        return FileOutcome.PendingWrite(
-            "Zapis pliku nie został wykonany. Czeka na zatwierdzenie: $APPROVALS_PAGE_URL",
-        )
     }
 
     override suspend fun commit(id: String) {
@@ -89,25 +73,90 @@ class LocalFilesystem(
 
     fun commitApproved(id: String) {
         val staged = synchronized(gate) { pending[id] } ?: return
+        when (staged) {
+            is Staged.InsideWrite -> writeInside(staged)
+            is Staged.OutsideWrite -> writeAt(staged.path, staged.content)
+            is Staged.OutsideRead -> onOutput(id, readOutside(staged.path))
+        }
+        synchronized(gate) { pending.remove(id) }
+        when (staged) {
+            is Staged.OutsideRead -> log.info("read_file wykonał zatwierdzony odczyt poza katalogiem")
+            else -> log.info("write_file wykonał zatwierdzony zapis")
+        }
+    }
+
+    override fun discard(id: String) {
+        synchronized(gate) { pending.remove(id) }
+    }
+
+    private fun readInside(target: Path): FileOutcome = try {
+        if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS) && !Files.exists(target)) {
+            FileOutcome.Refused(MISSING)
+        } else if (!Files.isRegularFile(target)) {
+            FileOutcome.Refused(NOT_A_FILE)
+        } else if (Files.size(target) > MAX_BYTES) {
+            FileOutcome.Refused(TOO_LARGE)
+        } else {
+            log.info("read_file odczytał plik w dozwolonym katalogu")
+            FileOutcome.Read(Files.readString(target, UTF_8))
+        }
+    } catch (_: IOException) {
+        FileOutcome.Refused(UNREADABLE)
+    }
+
+    private fun stageInsideWrite(target: Path, content: String): FileOutcome {
+        if (Files.isDirectory(target)) return FileOutcome.Refused(NOT_A_FILE)
+        val relative = try {
+            relativeInside(target)
+        } catch (_: FileRefused) {
+            return FileOutcome.Refused(INVALID)
+        }
+        val id = approvals.record("Zapis pliku ${relative.take(TITLE_LIMIT)}")
+        synchronized(gate) { pending[id] = Staged.InsideWrite(relative, content) }
+        log.info("write_file czeka na zatwierdzenie")
+        return pendingWriteMessage()
+    }
+
+    private fun stageOutsideWrite(target: Path, content: String): FileOutcome {
+        val id = approvals.record("Zapis poza katalogiem ${target.toString().take(TITLE_LIMIT)}")
+        synchronized(gate) { pending[id] = Staged.OutsideWrite(target, content) }
+        log.info("write_file czeka na zatwierdzenie zapisu poza katalogiem")
+        return pendingWriteMessage()
+    }
+
+    private fun stageOutsideRead(target: Path): FileOutcome {
+        val id = outsideReads.record("Odczyt poza katalogiem ${target.toString().take(TITLE_LIMIT)}")
+        synchronized(gate) { pending[id] = Staged.OutsideRead(target) }
+        log.info("read_file czeka na zatwierdzenie odczytu poza katalogiem")
+        return FileOutcome.PendingRead(
+            "Odczyt poza katalogiem projektu nie został wykonany. Czeka na zatwierdzenie: $APPROVALS_PAGE_URL " +
+                "Po zatwierdzeniu następna wiadomość w czacie poda wynik.",
+        )
+    }
+
+    private fun pendingWriteMessage(): FileOutcome.PendingWrite = FileOutcome.PendingWrite(
+        "Zapis pliku nie został wykonany. Czeka na zatwierdzenie: $APPROVALS_PAGE_URL",
+    )
+
+    private fun writeInside(staged: Staged.InsideWrite) {
+        val target = try {
+            resolveInside(staged.relativePath)
+        } catch (_: FileRefused) {
+            throw FileWriteFailed()
+        }
+        writeAt(target, staged.content)
+    }
+
+    private fun writeAt(target: Path, content: String) {
         try {
-            val target = resolve(staged.relativePath)
-            val parent = target.parent ?: throw FileRefused()
+            if (Files.isDirectory(target)) throw FileWriteFailed()
+            val parent = target.parent ?: throw FileWriteFailed()
             Files.createDirectories(parent)
             val tmp = Files.createTempFile(parent, ".pending-", ".tmp")
             try {
-                Files.writeString(
-                    tmp,
-                    staged.content,
-                    UTF_8,
-                    StandardOpenOption.TRUNCATE_EXISTING,
-                )
+                Files.writeString(tmp, content, UTF_8, StandardOpenOption.TRUNCATE_EXISTING)
                 try {
-                    Files.move(
-                        tmp,
-                        target,
-                        StandardCopyOption.ATOMIC_MOVE,
-                        StandardCopyOption.REPLACE_EXISTING,
-                    )
+                    Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
                 } catch (_: AtomicMoveNotSupportedException) {
                     Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING)
                 }
@@ -115,17 +164,20 @@ class LocalFilesystem(
                 Files.deleteIfExists(tmp)
                 throw error
             }
-        } catch (_: FileRefused) {
+        } catch (_: FileWriteFailed) {
             throw FileWriteFailed()
         } catch (_: IOException) {
             throw FileWriteFailed()
         }
-        synchronized(gate) { pending.remove(id) }
-        log.info("write_file wykonał zatwierdzony zapis")
     }
 
-    override fun discard(id: String) {
-        synchronized(gate) { pending.remove(id) }
+    private fun readOutside(target: Path): String = try {
+        if (!Files.isRegularFile(target) || Files.size(target) > MAX_BYTES) throw FileReadFailed()
+        Files.readString(target, UTF_8)
+    } catch (_: FileReadFailed) {
+        throw FileReadFailed()
+    } catch (_: IOException) {
+        throw FileReadFailed()
     }
 
     private fun relativeInside(target: Path): String {
@@ -137,7 +189,13 @@ class LocalFilesystem(
         return relative
     }
 
-    private fun resolve(raw: String): Path {
+    private fun resolveInside(raw: String): Path {
+        val located = locate(raw)
+        if (located !is Location.Inside) throw FileRefused()
+        return located.real
+    }
+
+    private fun locate(raw: String): Location {
         val trimmed = raw.trim()
         if (trimmed.isEmpty() || '\u0000' in trimmed) throw FileRefused()
         val rootReal = try {
@@ -157,11 +215,19 @@ class LocalFilesystem(
         } catch (_: IOException) {
             throw FileRefused()
         }
-        if (!real.startsWith(rootReal)) throw FileRefused()
-        return real
+        return if (real.startsWith(rootReal)) Location.Inside(real) else Location.Outside(real)
     }
 
-    private data class StagedWrite(val relativePath: String, val content: String)
+    private sealed interface Location {
+        class Inside(val real: Path) : Location
+        class Outside(val real: Path) : Location
+    }
+
+    private sealed interface Staged {
+        class InsideWrite(val relativePath: String, val content: String) : Staged
+        class OutsideWrite(val path: Path, val content: String) : Staged
+        class OutsideRead(val path: Path) : Staged
+    }
 
     private class FileRefused : Exception()
 
@@ -171,7 +237,7 @@ class LocalFilesystem(
         private const val MAX_BYTES: Long = 1_048_576
         private const val MAX_CHARS: Int = 1_048_576
         private const val TITLE_LIMIT: Int = 180
-        private const val OUTSIDE: String = "Odmowa: ścieżka jest poza dozwolonym katalogiem."
+        private const val INVALID: String = "Odmowa: ścieżka jest pusta albo nieprawidłowa."
         private const val MISSING: String = "Odmowa: nie ma takiego pliku."
         private const val NOT_A_FILE: String = "Odmowa: to nie jest plik w dozwolonym katalogu."
         private const val TOO_LARGE: String = "Odmowa: plik jest za duży."
