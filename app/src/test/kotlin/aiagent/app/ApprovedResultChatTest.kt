@@ -3,6 +3,7 @@ package aiagent.app
 import aiagent.agent.KoogMainAgent
 import aiagent.agent.filesystem.LocalFilesystem
 import aiagent.agent.mcp.PageFetcher
+import aiagent.agent.mcp.PendingBrowser
 import aiagent.agent.mcp.PendingFetches
 import aiagent.agent.mcp.PendingShellCommands
 import aiagent.agent.mcp.ShellCommandRunner
@@ -125,6 +126,7 @@ class ApprovedResultChatTest {
         files = files,
         commands = commands,
         fetches = fetches,
+        browser = PendingBrowser(null, board.asBrowserApprovalSink()),
         results = board.asOperationResults(),
     )
 }

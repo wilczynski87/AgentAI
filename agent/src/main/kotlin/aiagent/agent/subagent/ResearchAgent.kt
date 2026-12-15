@@ -6,6 +6,7 @@ import ai.koog.utils.io.use
 import aiagent.agent.approval.replyWithApprovalPage
 import aiagent.agent.mcp.FetchTools
 import aiagent.agent.mcp.PendingFetches
+import aiagent.agent.mcp.isBrowserTask
 import aiagent.agent.router.ModelRouter
 import org.slf4j.LoggerFactory
 
@@ -53,6 +54,7 @@ class KoogResearchAgent(
 }
 
 fun isResearchTask(userTurn: String): Boolean {
+    if (isBrowserTask(userTurn)) return false
     val latest = userTurn.lineSequence().lastOrNull { line -> line.startsWith("user:") } ?: userTurn
     return RESEARCH_CUE.containsMatchIn(latest.foldPolish())
 }

@@ -9,8 +9,10 @@ import aiagent.agent.approval.OperationResults
 import aiagent.agent.filesystem.LocalFilesystem
 import aiagent.agent.filesystem.WriteApprovalSink
 import aiagent.agent.filesystem.allowedFilesRoot
+import aiagent.agent.mcp.PendingBrowser
 import aiagent.agent.mcp.PendingFetches
 import aiagent.agent.mcp.PendingShellCommands
+import aiagent.agent.mcp.browserSession
 import aiagent.agent.mcp.pageFetcher
 import aiagent.agent.mcp.shellRunner
 import aiagent.agent.memory.ConversationMemory
@@ -40,6 +42,7 @@ fun main() {
     val files = LocalFilesystem(allowedFilesRoot(env), board.asWriteApprovalSink())
     val commands = pendingCommands(env, board)
     val fetches = pendingFetches(env, board)
+    val browser = pendingBrowser(env, board)
     val memory = conversationMemory(env)
     val agent = KoogMainAgent.fromEnvironment(
         env,
@@ -47,6 +50,7 @@ fun main() {
         files,
         commands,
         fetches,
+        browser,
         board.asOperationResults(),
     )
     val log = LoggerFactory.getLogger("aiagent.app")
@@ -67,6 +71,13 @@ fun main() {
             "Klient MCP fetch jest ustawiony"
         },
     )
+    log.info(
+        if (env("MCP_PLAYWRIGHT_URL")?.trim().isNullOrEmpty()) {
+            "Klient MCP playwright nie jest ustawiony"
+        } else {
+            "Klient MCP playwright jest ustawiony"
+        },
+    )
     agent.startupNote?.let { log.info(it) }
     val port = env("PORT")?.toIntOrNull() ?: 8080
     embeddedServer(Netty, port = port, host = "0.0.0.0") {
@@ -76,6 +87,7 @@ fun main() {
             files = files,
             commands = commands,
             fetches = fetches,
+            browser = browser,
             memory = memory,
         )
     }.start(wait = true)
@@ -91,6 +103,7 @@ fun Application.module(
     files: LocalFilesystem? = null,
     commands: PendingShellCommands? = null,
     fetches: PendingFetches? = null,
+    browser: PendingBrowser? = null,
     memory: ConversationMemory? = null,
 ) {
     val filesystem = files ?: if (agent == null) {
@@ -108,6 +121,11 @@ fun Application.module(
     } else {
         null
     }
+    val tabs = browser ?: if (agent == null) {
+        pendingBrowser({ name -> System.getenv(name) }, board)
+    } else {
+        null
+    }
     val conversation = memory ?: if (agent == null) {
         conversationMemory { name -> System.getenv(name) }
     } else {
@@ -118,6 +136,7 @@ fun Application.module(
         files = requireNotNull(filesystem),
         commands = requireNotNull(shell),
         fetches = requireNotNull(pages),
+        browser = requireNotNull(tabs),
         results = board.asOperationResults(),
     )
     install(ContentNegotiation) {
@@ -148,9 +167,18 @@ fun Application.module(
             call.respondRedirect("/approvals")
         }
         chatRoutes(mainAgent, conversation)
-        approvalRoutes(board, listOfNotNull<ApprovalEffect>(filesystem, shell, pages))
+        approvalRoutes(board, listOfNotNull<ApprovalEffect>(filesystem, shell, pages, tabs))
     }
 }
+
+private fun pendingBrowser(
+    env: (String) -> String?,
+    board: TaskBoard,
+): PendingBrowser = PendingBrowser(
+    session = browserSession(env),
+    approvals = board.asBrowserApprovalSink(),
+    onOutput = { id, output -> board.recordOutput(id, output) },
+)
 
 private fun pendingFetches(
     env: (String) -> String?,
@@ -187,6 +215,11 @@ fun TaskBoard.asCommandApprovalSink(): WriteApprovalSink = WriteApprovalSink { t
 
 /** Strona z sieci. Pobranie rusza dopiero po zatwierdzeniu tego rekordu. */
 fun TaskBoard.asFetchApprovalSink(): WriteApprovalSink = WriteApprovalSink { title ->
+    submit(title, PermissionLevel.READ, "agent.main").id
+}
+
+/** Przeglądarka. Otwarcie albo kliknięcie rusza dopiero po zatwierdzeniu tego rekordu. */
+fun TaskBoard.asBrowserApprovalSink(): WriteApprovalSink = WriteApprovalSink { title ->
     submit(title, PermissionLevel.READ, "agent.main").id
 }
 

@@ -20,13 +20,14 @@ internal suspend fun callMcpTool(
     endpoint: String,
     tool: String,
     arguments: Map<String, Any?>,
+    timeoutMillis: Long = 45_000,
 ): String {
     val http = HttpClient(CIO) {
         install(SSE)
         install(HttpTimeout) {
             connectTimeoutMillis = 10_000
-            requestTimeoutMillis = 45_000
-            socketTimeoutMillis = 45_000
+            requestTimeoutMillis = timeoutMillis
+            socketTimeoutMillis = timeoutMillis
         }
     }
     try {

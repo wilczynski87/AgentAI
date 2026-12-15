@@ -170,15 +170,15 @@ Testy kształtu API, z agentem-zaślepką:
 Trzy moduły Gradle, jeden proces:
 
 - `app` — Ktor: `/v1/chat/completions` (JSON i SSE), `/v1/models`, `/health`, strona `/approvals` i `/api/approvals`.
-- `agent` — główny agent Kooga oraz agenci kodu, research i system w tym samym procesie, `request_approval`, pliki `read_file` i `write_file`, `run_command` oraz `fetch_url`. Domyślnie Ollama; chmura tylko dla trudnego zadania, chyba że `MODEL_PROVIDER` jest ustawione.
+- `agent` — główny agent Kooga oraz agenci kodu, research i system w tym samym procesie, `request_approval`, pliki `read_file` i `write_file`, `run_command`, `fetch_url` oraz przeglądarka Playwright. Domyślnie Ollama; chmura tylko dla trudnego zadania, chyba że `MODEL_PROVIDER` jest ustawione.
 - `core` — typy zadania i poziomu uprawnienia oraz interfejs tablicy decyzji.
 
 ## Tylko szew, jeszcze nie zbudowane
 
 - **Router modeli** (`ModelRouter`) — `MODEL_PROVIDER` jest nadpisaniem. Puste: Ollama, a trudne zadanie dowolnego rodzaju idzie do chmury, gdy jest klucz. Nie ma polityki kosztów.
 - **Sub-agenty** — agenci kodu, research i system są w tym procesie. Jedna decyzja wybiera jedną rolę, oddaje jej to jedno zadanie i zwraca jej wynik. Odczyt katalogu jest od razu. Zapis, polecenie i każdy adres czekają na jedno zatwierdzenie. Polecenie rusza w kontenerze, nie na hoście.
-- **MCP** (`McpServerEndpoint`) — `run_command` woła gotowy serwer `mcp-server-commands`, a `fetch_url` oficjalny `mcp-server-fetch`. Oba czekają na zatwierdzenie i działają w osobnych kontenerach.
+- **MCP** (`McpServerEndpoint`) — `run_command` woła gotowy serwer `mcp-server-commands`, a `fetch_url` oficjalny `mcp-server-fetch`. Otwarcie strony i kliknięcie wołają oficjalny `@playwright/mcp` (`browser_navigate`, `browser_click`). Każde z nich czeka na zatwierdzenie i działa w osobnym kontenerze. Zwykły odczyt tekstu, na przykład `https://example.com`, zostaje przy `fetch_url`. Zwrot „Otwórz w przeglądarce: https://…” albo „Kliknij w przeglądarce: …” idzie do Playwright.
 - **Pamięć** (`ConversationMemory`) — wypowiedzi czatu w PostgreSQL. Do modelu idzie krótkie podsumowanie i dwie ostatnie wypowiedzi, nie cała historia. Restart procesu agenta tego nie kasuje. Krótkie fakty użytkownika idą osobno do pgvector i wracają w nowej rozmowie, gdy pasują do pytania. Fakty nazwanego projektu są trzecią tabelą: pytanie o projekt widzi tylko jego fakty.
-- **Uprawnienia** — poziom jest typem przy zadaniu. Zgoda na zapis pliku wykonuje ten zapis. Zgoda na polecenie uruchamia je w kontenerze. Zgoda na pobranie strony wykonuje to pobranie. Inna zgoda tylko zmienia stan rekordu.
+- **Uprawnienia** — poziom jest typem przy zadaniu. Zgoda na zapis pliku wykonuje ten zapis. Zgoda na polecenie uruchamia je w kontenerze. Zgoda na pobranie strony wykonuje to pobranie. Zgoda na otwarcie albo kliknięcie wykonuje tę jedną akcję w kontenerze Playwright. Inna zgoda tylko zmienia stan rekordu.
 
-Poza etapem 1: polityka kosztów, Playwright, A2A, scheduler, OpenTelemetry, Kafka, Kubernetes.
+Poza etapem 1: polityka kosztów, A2A, scheduler, OpenTelemetry, Kafka, Kubernetes.

@@ -2,6 +2,7 @@ package aiagent.app
 
 import aiagent.agent.approval.ApprovalEffect
 import aiagent.agent.filesystem.FileWriteFailed
+import aiagent.agent.mcp.BrowserFailed
 import aiagent.agent.mcp.FetchFailed
 import aiagent.agent.mcp.ShellCommandFailed
 import aiagent.core.permission.PermissionLevel
@@ -118,6 +119,10 @@ private suspend fun io.ktor.server.application.ApplicationCall.decideAndRedirect
         application.environment.log.error("Zatwierdzone pobranie nie powiodło się")
         respond(HttpStatusCode.InternalServerError, "Nie udało się pobrać strony.")
         return
+    } catch (_: BrowserFailed) {
+        application.environment.log.error("Zatwierdzona akcja przeglądarki nie powiodła się")
+        respond(HttpStatusCode.InternalServerError, "Nie udało się wykonać akcji przeglądarki.")
+        return
     }
     if (task == null) {
         respond(HttpStatusCode.NotFound, "Nie ma takiej operacji.")
@@ -145,6 +150,10 @@ private suspend fun io.ktor.server.routing.RoutingContext.respondDecision(
     } catch (_: FetchFailed) {
         call.application.environment.log.error("Zatwierdzone pobranie nie powiodło się")
         call.respond(HttpStatusCode.InternalServerError, ApiMessage("Nie udało się pobrać strony."))
+        return
+    } catch (_: BrowserFailed) {
+        call.application.environment.log.error("Zatwierdzona akcja przeglądarki nie powiodła się")
+        call.respond(HttpStatusCode.InternalServerError, ApiMessage("Nie udało się wykonać akcji przeglądarki."))
         return
     }
     if (task == null) {

@@ -25,6 +25,8 @@ services:
       MCP_SHELL_URL: http://mcp-shell:3001/mcp
       # Strona czeka na zatwierdzenie i jest pobierana przez kontener mcp-fetch.
       MCP_FETCH_URL: http://mcp-fetch:3001/mcp
+      # Otwarcie i kliknięcie czekają na zatwierdzenie i idą do oficjalnego Playwright MCP.
+      MCP_PLAYWRIGHT_URL: http://mcp-playwright:8931/mcp
       # Pamięć rozmów. Hasło jest lokalne i nie trafia do logów.
       DATABASE_URL: jdbc:postgresql://postgres:5432/aiagent
       DATABASE_USER: aiagent
@@ -35,6 +37,7 @@ services:
       - ollama
       - mcp-shell
       - mcp-fetch
+      - mcp-playwright
       - postgres
 
   # Gotowy serwer poleceń (mcp-server-commands) za supergateway.
@@ -93,6 +96,29 @@ services:
       timeout: 5s
       retries: 36
       start_period: 90s
+
+  # Oficjalny obraz Playwright MCP. Streamable HTTP na /mcp, bez publikacji portu na hosta.
+  # Zwykły odczyt tekstu zostaje przy mcp-fetch. Otwarcie i kliknięcie czekają na zatwierdzenie.
+  mcp-playwright:
+    image: mcr.microsoft.com/playwright/mcp:v0.0.87
+    shm_size: "1gb"
+    command:
+      - --port
+      - "8931"
+      - --host
+      - 0.0.0.0
+      - --allowed-hosts
+      - "*"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "const n=require('net').connect(8931,'127.0.0.1'); n.on('connect',()=>process.exit(0)); n.on('error',()=>process.exit(1))"
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
 
   # Jedna baza na wypowiedzi czatu. Obraz pgvector, na razie bez wektorów w zapytaniach.
   # Port nie jest publikowany na hosta. Dane zostają w wolumenie po restarcie agenta.

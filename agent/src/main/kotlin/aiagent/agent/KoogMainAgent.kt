@@ -12,10 +12,13 @@ import aiagent.agent.approval.replyWithApprovalPage
 import aiagent.agent.filesystem.FilesystemTools
 import aiagent.agent.filesystem.LocalFilesystem
 import aiagent.agent.filesystem.replyWithFileText
+import aiagent.agent.filesystem.WriteApprovalSink
 import aiagent.agent.mcp.FetchTools
+import aiagent.agent.mcp.PendingBrowser
 import aiagent.agent.mcp.PendingFetches
 import aiagent.agent.mcp.PendingShellCommands
 import aiagent.agent.mcp.ShellTools
+import aiagent.agent.mcp.isBrowserTask
 import aiagent.agent.memory.answersFromLastingFacts
 import aiagent.agent.router.ModelRouter
 import aiagent.agent.router.modelRouter
@@ -48,6 +51,7 @@ class KoogMainAgent(
     private val coding: CodingAgent,
     private val research: ResearchAgent,
     private val system: SystemAgent,
+    private val browser: PendingBrowser = PendingBrowser(null, WriteApprovalSink { "nieużywany" }),
 ) : MainAgent {
     val providerName: String = router.providerName
     val modelId: String = router.modelId
@@ -60,6 +64,10 @@ class KoogMainAgent(
             val reply = formatApprovedResults(ready)
             results.markReported(ready.map { it.id })
             return reply
+        }
+        if (isBrowserTask(userTurn)) {
+            log.info("Główny agent przygotowuje przeglądarkę")
+            return browser.handle(userTurn)
         }
         val delegated = chooseSubAgent(userTurn)
         if (delegated != null) {
@@ -136,6 +144,7 @@ class KoogMainAgent(
             files: LocalFilesystem,
             commands: PendingShellCommands,
             fetches: PendingFetches,
+            browser: PendingBrowser,
             results: OperationResults = NoApprovedResults,
         ): KoogMainAgent {
             val router = modelRouter(env)
@@ -149,6 +158,7 @@ class KoogMainAgent(
                 coding = KoogCodingAgent(router, files, commands),
                 research = KoogResearchAgent(router, fetches),
                 system = KoogSystemAgent(router, commands),
+                browser = browser,
             )
         }
     }
