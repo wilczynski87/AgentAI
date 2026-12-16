@@ -80,41 +80,22 @@ class BrowserToolTest {
         assertTrue(isBrowserTask("Otwórz w przeglądarce: https://example.com"))
         assertFalse(isResearchTask("Otwórz w przeglądarce: https://example.com"))
         val opened = runBlocking { agent.reply("Otwórz w przeglądarce: https://example.com") }
-        assertTrue(opened.contains("http://localhost:8080/approvals"))
-        assertFalse(opened.contains("Example Domain"))
-        assertTrue(browser.opens.isEmpty())
-        val open = board.list().single()
-        assertEquals(TaskState.PENDING_APPROVAL, open.state)
-        assertEquals(PermissionLevel.READ, open.requiredPermission)
-        assertEquals("Przeglądarka: https://example.com", open.operation)
-        assertNull(open.output)
+        assertTrue(opened.contains("Example Domain"))
+        assertFalse(opened.contains("http://localhost:8080/approvals"))
+        assertEquals(listOf("https://example.com"), browser.opens)
+        assertTrue(board.list().isEmpty())
 
         val clicked = runBlocking { agent.reply("Kliknij w przeglądarce: Example Domain") }
-        assertTrue(clicked.contains("http://localhost:8080/approvals"))
-        assertTrue(browser.clicks.isEmpty())
-        assertTrue(browser.opens.isEmpty())
-        val click = board.list().single { it.operation.startsWith("Kliknięcie:") }
-        assertEquals(TaskState.PENDING_APPROVAL, click.state)
-        assertNull(click.output)
-
-        val approved = client.post("/api/approvals/${open.id}/approve")
-        assertEquals(HttpStatusCode.OK, approved.status)
+        assertEquals(listOf("Example Domain"), browser.clicks)
         assertEquals(listOf("https://example.com"), browser.opens)
-        assertTrue(browser.clicks.isEmpty())
-        assertEquals(TaskState.PENDING_APPROVAL, board.list().single { it.id == click.id }.state)
-
-        val second = runBlocking { agent.reply("Podaj tytuł.") }
-        assertTrue(second.contains("Example Domain"))
-        assertEquals(listOf("https://example.com"), browser.opens)
-        assertTrue(browser.clicks.isEmpty())
-        assertNull(board.list().single { it.id == click.id }.output)
+        assertTrue(board.list().isEmpty())
     }
 
     @Test
     fun missingBrowserDoesNotCreateAnApproval() {
         val board = InMemoryTaskBoard()
         val tabs = PendingBrowser(null, board.asBrowserApprovalSink())
-        val reply = tabs.handle("Otwórz w przeglądarce: https://example.com")
+        val reply = runBlocking { tabs.handle("Otwórz w przeglądarce: https://example.com") }
         assertTrue(reply.startsWith("Odmowa:"))
         assertTrue(board.list().isEmpty())
     }

@@ -100,7 +100,7 @@ internal fun Routing.chatRoutes(
             val reply = try {
                 withContext(
                     BoundConversation(conversationId, latestUser) +
-                        CurrentRequest(conversationId + ":" + UUID.randomUUID()),
+                        CurrentRequest(conversationId + ":" + UUID.randomUUID(), conversationId),
                 ) {
                     when {
                         due != null -> due

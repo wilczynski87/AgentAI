@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 dependencies {
@@ -9,6 +10,8 @@ dependencies {
     implementation(libs.koog.agents)
     implementation(libs.kotlin.sdk)
     implementation(libs.ktor.client.cio)
+    implementation(libs.ktor.client.content.negotiation)
+    implementation(libs.ktor.serialization.kotlinx.json)
     implementation(libs.otel.sdk)
     implementation(libs.otel.autoconfigure)
     implementation(libs.otel.exporter.logging)

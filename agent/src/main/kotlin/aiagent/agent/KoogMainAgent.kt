@@ -5,6 +5,7 @@ import ai.koog.agents.core.tools.ToolRegistry
 import ai.koog.utils.io.use
 import aiagent.agent.a2a.AgentExchange
 import aiagent.agent.a2a.LoopbackExchange
+import aiagent.agent.a2a.agentExchange
 import aiagent.agent.a2a.isPeerTask
 import aiagent.agent.a2a.peerTask
 import aiagent.agent.a2a.peerTaskText
@@ -86,7 +87,7 @@ class KoogMainAgent(
         if (isPeerTask(userTurn)) {
             val text = peerTaskText(userTurn)
                 ?: return "Odmowa: podaj treść zadania po dwukropku."
-            log.info("Główny agent wysyła jedno zadanie do peera loopback")
+            log.info("Główny agent wysyła jedno zadanie do peera")
             return peers.send(peerTask(text)).text
         }
         if (isBrowserTask(userTurn)) {
@@ -196,21 +197,21 @@ class KoogMainAgent(
 
         private const val SYSTEM_PROMPT: String =
             "You are the main agent. $POLISH_ANSWER_INSTRUCTION $POLISH_REPLY " +
-                "Masz narzędzie request_approval. Użyj go, gdy użytkownik prosi o zatwierdzenie " +
-                "albo o test zatwierdzenia. Tytuł weź z treści prośby. " +
-                "Masz read_file i write_file. read_file czytaj od razu i wklej treść pliku. " +
-                "write_file nie zapisuje od razu: plik zmienia się dopiero po zatwierdzeniu. " +
+                "W jednej rozmowie jest jedno zatwierdzenie odczytu. Po nim kolejne odczyty nie pytają. " +
+                "Masz read_file i write_file. Pierwszy read_file w rozmowie czeka na to jedno zatwierdzenie. " +
+                "Kolejny odczyt, także poza katalogiem, wklejasz od razu. " +
+                "write_file nie zapisuje od razu: każdy zapis czeka na własne zatwierdzenie. " +
                 "Masz run_command. Komenda bez zapisu, usunięcia i instalacji rusza od razu. " +
-                "Zapis, usunięcie i instalacja czekają na osobną zgodę. " +
+                "Każdy zapis, usunięcie i instalacja pytają osobno. " +
                 "Polecenie działa w kontenerze, nie na hoście. " +
                 "Masz fetch_url. Strona jest pobierana od razu, bez zatwierdzenia. " +
+                "Gdy rozmowa ma już zatwierdzony odczyt, otwarcie i kliknięcie w przeglądarce " +
+                "nie pytają osobno. " +
                 "Gdy narzędzie powie, że krok się powtarza, zatrzymaj się i powiedz to po polsku. " +
-                "Nie mów, że zapis, polecenie albo strona już się wykonały, i nie otwieraj przeglądarki. " +
+                "Nie mów, że zapis już się wykonał, zanim dostaniesz wynik zatwierdzenia. " +
                 "Gdy narzędzie zwróci adres http://localhost:8080/approvals, " +
                 "wklej go w odpowiedzi dokładnie w tej postaci. " +
                 "Gdy narzędzie odmówi pustej ścieżki, powiedz o odmowie i nie wymyślaj treści pliku. " +
-                "Ścieżka poza katalogiem projektu nie jest odmową: odczyt i zapis czekają na jedno zatwierdzenie " +
-                "i nic nie robią wcześniej. " +
                 "Dostajesz podsumowanie starszych wypowiedzi i kilka ostatnich, nie całą historię. " +
                 "Fakty z podsumowania są prawdziwe. " +
                 "Dostajesz też trwałą wiedzę z innych rozmów. Te fakty są prawdziwe."
@@ -246,6 +247,7 @@ class KoogMainAgent(
                 research = KoogResearchAgent(router, fetches, english),
                 system = KoogSystemAgent(router, commands, english),
                 browser = browser,
+                peers = agentExchange(env),
                 english = english,
             )
         }

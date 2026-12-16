@@ -78,11 +78,11 @@ class KoogCodingAgent(
         private val log = LoggerFactory.getLogger(KoogCodingAgent::class.java)
         private const val SYSTEM_PROMPT: String =
             "You are the coding agent. $POLISH_ANSWER_INSTRUCTION $POLISH_REPLY " +
-                "Odczyt w katalogu projektu jest od razu. " +
-                "Zapis w katalogu oraz odczyt i zapis poza nim tylko proszą o zatwierdzenie " +
-                "i nic nie zmieniają wcześniej. run_command bez zapisu, usunięcia i instalacji rusza od razu. " +
-                "Zapis, usunięcie i instalacja czekają na osobną zgodę. " +
-                "Nie mów, że zapis albo odczyt poza katalogiem już się wykonał przed zatwierdzeniem."
+                "W rozmowie jest jedno zatwierdzenie odczytu. Po nim kolejne odczyty, także poza katalogiem, są od razu. " +
+                "Każdy zapis czeka na własne zatwierdzenie i nic nie zmienia wcześniej. " +
+                "run_command bez zapisu, usunięcia i instalacji rusza od razu. " +
+                "Każdy zapis, usunięcie i instalacja pytają osobno. " +
+                "Nie mów, że zapis już się wykonał przed zatwierdzeniem."
     }
 }
 

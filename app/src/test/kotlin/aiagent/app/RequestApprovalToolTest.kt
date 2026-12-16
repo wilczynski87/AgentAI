@@ -20,20 +20,18 @@ class RequestApprovalToolTest {
         val first = approvalTools.requestApproval("Odczyt notatek testowych")
         val second = approvalTools.requestApproval("Drugi tytuł")
 
-        assertTrue(first.contains(APPROVALS_PAGE_URL))
-        assertTrue(second.contains(APPROVALS_PAGE_URL))
-        val pending = board.list().single()
-        assertEquals("Odczyt notatek testowych", pending.operation)
-        assertEquals(TaskState.PENDING_APPROVAL, pending.state)
-        assertEquals("agent.main", pending.requestedBy)
+        assertTrue(first.contains("Zatwierdzenie nie jest potrzebne"))
+        assertTrue(second.contains("Zatwierdzenie nie jest potrzebne"))
+        assertTrue(board.list().isEmpty())
     }
 
     @Test
     fun blankTitleUsesTheUserRequest() {
         val board = InMemoryTaskBoard()
         val approvalTools = RequestApprovalTools(board.asApprovalRecorder(), "Przetestuj zatwierdzenie notatek")
-        approvalTools.requestApproval("  ")
-        assertEquals("Przetestuj zatwierdzenie notatek", board.list().single().operation)
+        val reply = approvalTools.requestApproval("  ")
+        assertTrue(reply.contains("Zatwierdzenie nie jest potrzebne"))
+        assertTrue(board.list().isEmpty())
     }
 
     @Test

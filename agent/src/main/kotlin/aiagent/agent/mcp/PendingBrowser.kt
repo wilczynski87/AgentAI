@@ -1,8 +1,11 @@
 package aiagent.agent.mcp
 
-import aiagent.agent.approval.APPROVALS_PAGE_URL
 import aiagent.agent.approval.ApprovalEffect
-import aiagent.agent.approval.replyWithApprovalPage
+import aiagent.agent.approval.READ_ALREADY
+import aiagent.agent.approval.READ_ASK
+import aiagent.agent.approval.READ_TITLE
+import aiagent.agent.approval.REPEATED_STEP
+import aiagent.agent.approval.RequestPermit
 import aiagent.agent.filesystem.WriteApprovalSink
 import org.slf4j.LoggerFactory
 
@@ -10,26 +13,26 @@ import org.slf4j.LoggerFactory
 class BrowserFailed : Exception()
 
 /**
- * Otwarcie strony albo kliknięcie czeka na jedną zgodę.
- * [stageOpen] i [stageClick] nie wołają [session].
+ * Otwarcie i kliknięcie korzystają z jednego zatwierdzenia odczytu rozmowy.
+ * Gdy rozmowa je już ma, nie pytają osobno. Bez rozmowy ruszają od razu.
  */
 class PendingBrowser(
     private val session: BrowserSession?,
     private val approvals: WriteApprovalSink,
     private val onOutput: (id: String, output: String) -> Unit = { _, _ -> },
+    private val permit: RequestPermit? = null,
 ) : ApprovalEffect {
     private val pending = LinkedHashMap<String, Action>()
     private val gate = Any()
-
-    fun handle(task: String): String {
+    suspend fun handle(task: String): String {
         val open = explicitBrowserOpen(task)
-        if (open != null) return finish(stageOpen(open))
+        if (open != null) return openNow(open)
         val click = explicitBrowserClick(task)
-        if (click != null) return finish(stageClick(click))
+        if (click != null) return clickNow(click)
         return "Odmowa: podaj adres albo cel kliknięcia."
     }
 
-    fun stageOpen(url: String): String {
+    suspend fun openNow(url: String): String {
         if (session == null) {
             log.info("przeglądarka odmówiła, bo serwer nie jest ustawiony")
             return "Odmowa: przeglądarka nie jest ustawiona."
@@ -39,12 +42,29 @@ class PendingBrowser(
             log.info("przeglądarka odmówiła adresu")
             return "Odmowa: adres musi być http albo https."
         }
-        remember(Action.Open(clean), "Przeglądarka: " + clean.take(TITLE_LIMIT))
-        return "Strona nie została otwarta. Czeka na zatwierdzenie: $APPROVALS_PAGE_URL " +
-            "Po zatwierdzeniu wynik trafia do tej samej rozmowy."
+        if (permit?.repeated("browser:$clean") == true) return REPEATED_STEP
+        return when (val turn = permit?.takeReadTurn { approvals.record(READ_TITLE) }) {
+            null, RequestPermit.ReadTurn.Now -> openSession(clean)
+            RequestPermit.ReadTurn.Waiting -> {
+                log.info("przeglądarka nie pyta osobno, bo rozmowa ma odczyt")
+                READ_ALREADY
+            }
+            is RequestPermit.ReadTurn.First -> {
+                synchronized(gate) { pending[turn.id] = Action.Open(clean) }
+                log.info("przeglądarka czeka na jedno zatwierdzenie odczytu")
+                READ_ASK
+            }
+        }
     }
 
-    fun stageClick(target: String): String {
+    private suspend fun openSession(clean: String): String = try {
+        log.info("przeglądarka otwiera stronę")
+        session?.open(clean) ?: "Odmowa: przeglądarka nie jest ustawiona."
+    } catch (_: BrowserFailed) {
+        "Nie udało się otworzyć strony."
+    }
+
+    suspend fun clickNow(target: String): String {
         if (session == null) {
             log.info("przeglądarka odmówiła, bo serwer nie jest ustawiony")
             return "Odmowa: przeglądarka nie jest ustawiona."
@@ -54,9 +74,26 @@ class PendingBrowser(
             log.info("przeglądarka odmówiła kliknięcia")
             return "Odmowa: cel kliknięcia jest pusty."
         }
-        remember(Action.Click(clean), "Kliknięcie: " + clean.take(TITLE_LIMIT))
-        return "Kliknięcie nie zostało wykonane. Czeka na zatwierdzenie: $APPROVALS_PAGE_URL " +
-            "Po zatwierdzeniu wynik trafia do tej samej rozmowy."
+        if (permit?.repeated("click:$clean") == true) return REPEATED_STEP
+        return when (val turn = permit?.takeReadTurn { approvals.record(READ_TITLE) }) {
+            null, RequestPermit.ReadTurn.Now -> clickSession(clean)
+            RequestPermit.ReadTurn.Waiting -> {
+                log.info("przeglądarka nie pyta osobno, bo rozmowa ma odczyt")
+                READ_ALREADY
+            }
+            is RequestPermit.ReadTurn.First -> {
+                synchronized(gate) { pending[turn.id] = Action.Click(clean) }
+                log.info("przeglądarka czeka na jedno zatwierdzenie odczytu")
+                READ_ASK
+            }
+        }
+    }
+
+    private suspend fun clickSession(clean: String): String = try {
+        log.info("przeglądarka klika")
+        session?.click(clean) ?: "Odmowa: przeglądarka nie jest ustawiona."
+    } catch (_: BrowserFailed) {
+        "Nie udało się kliknąć."
     }
 
     override suspend fun commit(id: String) {
@@ -67,21 +104,19 @@ class PendingBrowser(
         }
         onOutput(id, output)
         synchronized(gate) { pending.remove(id) }
-        log.info("przeglądarka wykonała zatwierdzoną akcję")
+        permit?.finish(id)
+        log.info("przeglądarka wykonała zatwierdzony odczyt")
     }
 
     override fun discard(id: String) {
         synchronized(gate) { pending.remove(id) }
+        permit?.clear(id)
     }
 
-    private fun remember(action: Action, title: String) {
-        val id = approvals.record(title)
-        synchronized(gate) { pending[id] = action }
-        log.info("przeglądarka czeka na zatwierdzenie")
+    private sealed class Action {
+        class Open(val url: String) : Action()
+        class Click(val target: String) : Action()
     }
-
-    private fun finish(message: String): String =
-        replyWithApprovalPage(message, !message.startsWith("Odmowa"))
 
     private fun normalize(raw: String): String? {
         val clean = raw.trim()
@@ -94,16 +129,10 @@ class PendingBrowser(
         return clean
     }
 
-    private sealed class Action {
-        data class Open(val url: String) : Action()
-        data class Click(val target: String) : Action()
-    }
-
     private companion object {
         private val log = LoggerFactory.getLogger(PendingBrowser::class.java)
         private const val MAX_URL: Int = 2000
         private const val MAX_TARGET: Int = 200
-        private const val TITLE_LIMIT: Int = 160
     }
 }
 

@@ -25,12 +25,13 @@ services:
       MCP_SHELL_URL: http://mcp-shell:3001/mcp
       # Strona czeka na zatwierdzenie i jest pobierana przez kontener mcp-fetch.
       MCP_FETCH_URL: http://mcp-fetch:3001/mcp
-      # Otwarcie i kliknięcie czekają na zatwierdzenie i idą do oficjalnego Playwright MCP.
+      # Otwarcie i kliknięcie ruszają od razu i idą do oficjalnego Playwright MCP.
       MCP_PLAYWRIGHT_URL: http://mcp-playwright:8931/mcp
       # Pamięć rozmów. Hasło jest lokalne i nie trafia do logów.
       DATABASE_URL: jdbc:postgresql://postgres:5432/aiagent
       DATABASE_USER: aiagent
       DATABASE_PASSWORD: local-dev
+      # A2A_PEER_URL zostaje z .env. Puste oznacza peer loopback w tym procesie.
     volumes:
       - .:/workspace
     depends_on:
@@ -98,7 +99,7 @@ services:
       start_period: 90s
 
   # Oficjalny obraz Playwright MCP. Streamable HTTP na /mcp, bez publikacji portu na hosta.
-  # Zwykły odczyt tekstu zostaje przy mcp-fetch. Otwarcie i kliknięcie czekają na zatwierdzenie.
+  # Zwykły odczyt tekstu zostaje przy mcp-fetch. Otwarcie i kliknięcie ruszają od razu.
   mcp-playwright:
     image: mcr.microsoft.com/playwright/mcp:v0.0.87
     shm_size: "1gb"

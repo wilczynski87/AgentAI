@@ -1,6 +1,9 @@
 package aiagent.agent.filesystem
 
 import aiagent.agent.approval.ApprovalEffect
+import aiagent.agent.approval.READ_ALREADY
+import aiagent.agent.approval.READ_ASK
+import aiagent.agent.approval.READ_TITLE
 import aiagent.agent.approval.REPEATED_STEP
 import aiagent.agent.approval.RequestPermit
 import org.slf4j.LoggerFactory
@@ -26,9 +29,8 @@ class FileWriteFailed : Exception()
 class FileReadFailed : Exception()
 
 /**
- * Odczyt w katalogu projektu jest od razu. Zapis w nim czeka na jedną zgodę.
- * Ścieżka poza katalogiem, także przez `..` i dowiązanie, nie jest odmową:
- * odczyt albo zapis dostaje jedno oczekujące zatwierdzenie i rusza dopiero w [commitApproved].
+ * W rozmowie pierwszy odczyt czeka na jedno zatwierdzenie. Kolejne odczyty tej rozmowy nie pytają.
+ * Każdy zapis pyta osobno. Bez rozmowy odczyt rusza od razu.
  */
 class LocalFilesystem(
     root: Path,
@@ -38,7 +40,8 @@ class LocalFilesystem(
     private val permit: RequestPermit? = null,
 ) : FilesystemGateway, ApprovalEffect {
     private val root: Path = root.toAbsolutePath().normalize()
-    private val pending = LinkedHashMap<String, Staged>()
+    private val pending = LinkedHashMap<String, MutableList<Staged>>()
+    private val pendingReads = LinkedHashMap<String, Path>()
     private val gate = Any()
 
     override val sourceId: String = this.root.toString()
@@ -50,9 +53,32 @@ class LocalFilesystem(
             log.info("read_file odmówił nieprawidłowej ścieżki")
             return FileOutcome.Refused(INVALID)
         }
-        return when (located) {
-            is Location.Inside -> readInside(located.real)
-            is Location.Outside -> stageOutsideRead(located.real)
+        val target = when (located) {
+            is Location.Inside -> located.real
+            is Location.Outside -> located.real
+        }
+        val refused = inspect(target)
+        if (refused != null) return refused
+        val step = target.toString().take(TITLE_LIMIT)
+        if (permit?.repeated("read:$step") == true) {
+            log.info("read_file zatrzymał powtórzony krok")
+            return FileOutcome.Refused(REPEATED_STEP)
+        }
+        val held = permit ?: return readText(target)
+        return when (val turn = held.takeReadTurn { outsideReads.record(READ_TITLE) }) {
+            RequestPermit.ReadTurn.Now -> {
+                log.info("read_file odczytał plik")
+                readText(target)
+            }
+            RequestPermit.ReadTurn.Waiting -> {
+                log.info("read_file nie pyta drugi raz w tej rozmowie")
+                FileOutcome.PendingRead(READ_ALREADY)
+            }
+            is RequestPermit.ReadTurn.First -> {
+                synchronized(gate) { pendingReads[turn.id] = target }
+                log.info("read_file czeka na jedno zatwierdzenie odczytu")
+                FileOutcome.PendingRead(READ_ASK)
+            }
         }
     }
 
@@ -72,27 +98,34 @@ class LocalFilesystem(
 
     override suspend fun commit(id: String) {
         commitApproved(id)
+        val target = synchronized(gate) { pendingReads[id] } ?: return
+        val text = readNow(target)
+        onOutput(id, text)
+        synchronized(gate) { pendingReads.remove(id) }
+        permit?.finish(id)
+        log.info("read_file wykonał zatwierdzony odczyt")
     }
 
     fun commitApproved(id: String) {
-        val staged = synchronized(gate) { pending[id] } ?: return
-        when (staged) {
-            is Staged.InsideWrite -> writeInside(staged)
-            is Staged.OutsideWrite -> writeAt(staged.path, staged.content)
-            is Staged.OutsideRead -> onOutput(id, readOutside(staged.path))
+        val staged = synchronized(gate) { pending.remove(id) } ?: return
+        for (item in staged) {
+            when (item) {
+                is Staged.InsideWrite -> writeInside(item)
+                is Staged.OutsideWrite -> writeAt(item.path, item.content)
+            }
         }
-        synchronized(gate) { pending.remove(id) }
-        when (staged) {
-            is Staged.OutsideRead -> log.info("read_file wykonał zatwierdzony odczyt poza katalogiem")
-            else -> log.info("write_file wykonał zatwierdzony zapis")
-        }
+        log.info("write_file wykonał zatwierdzony zapis")
     }
 
     override fun discard(id: String) {
-        synchronized(gate) { pending.remove(id) }
+        synchronized(gate) {
+            pending.remove(id)
+            pendingReads.remove(id)
+        }
+        permit?.clear(id)
     }
 
-    private fun readInside(target: Path): FileOutcome = try {
+    private fun inspect(target: Path): FileOutcome.Refused? = try {
         if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS) && !Files.exists(target)) {
             FileOutcome.Refused(MISSING)
         } else if (!Files.isRegularFile(target)) {
@@ -100,10 +133,15 @@ class LocalFilesystem(
         } else if (Files.size(target) > MAX_BYTES) {
             FileOutcome.Refused(TOO_LARGE)
         } else {
-            log.info("read_file odczytał plik w dozwolonym katalogu")
-            FileOutcome.Read(Files.readString(target, UTF_8))
+            null
         }
     } catch (_: IOException) {
+        FileOutcome.Refused(UNREADABLE)
+    }
+
+    private fun readText(target: Path): FileOutcome = try {
+        FileOutcome.Read(readNow(target))
+    } catch (_: FileReadFailed) {
         FileOutcome.Refused(UNREADABLE)
     }
 
@@ -118,10 +156,10 @@ class LocalFilesystem(
             log.info("write_file zatrzymał powtórzony krok")
             return FileOutcome.Refused(REPEATED_STEP)
         }
-        val id = approvals.record("Zapis pliku ${relative.take(TITLE_LIMIT)}")
-        synchronized(gate) { pending[id] = Staged.InsideWrite(relative, content) }
-        log.info("write_file czeka na zatwierdzenie")
-        return pendingWriteMessage()
+        return stageChange(
+            "Zapis pliku ${relative.take(TITLE_LIMIT)}",
+            Staged.InsideWrite(relative, content),
+        )
     }
 
     private fun stageOutsideWrite(target: Path, content: String): FileOutcome {
@@ -130,25 +168,14 @@ class LocalFilesystem(
             log.info("write_file zatrzymał powtórzony krok")
             return FileOutcome.Refused(REPEATED_STEP)
         }
-        val id = approvals.record("Zapis poza katalogiem $step")
-        synchronized(gate) { pending[id] = Staged.OutsideWrite(target, content) }
-        log.info("write_file czeka na zatwierdzenie zapisu poza katalogiem")
-        return pendingWriteMessage()
+        return stageChange("Zapis poza katalogiem $step", Staged.OutsideWrite(target, content))
     }
 
-    private fun stageOutsideRead(target: Path): FileOutcome {
-        val step = target.toString().take(TITLE_LIMIT)
-        if (permit?.repeated("read-outside:$step") == true) {
-            log.info("read_file zatrzymał powtórzony krok")
-            return FileOutcome.Refused(REPEATED_STEP)
-        }
-        val id = outsideReads.record("Odczyt poza katalogiem $step")
-        synchronized(gate) { pending[id] = Staged.OutsideRead(target) }
-        log.info("read_file czeka na zatwierdzenie odczytu poza katalogiem")
-        return FileOutcome.PendingRead(
-            "Odczyt poza katalogiem projektu nie został wykonany. Czeka na zatwierdzenie: $APPROVALS_PAGE_URL " +
-                "Po zatwierdzeniu wynik trafia do tej samej rozmowy.",
-        )
+    private fun stageChange(title: String, staged: Staged): FileOutcome.PendingWrite {
+        val id = approvals.record(title)
+        synchronized(gate) { pending[id] = mutableListOf(staged) }
+        log.info("write_file czeka na zatwierdzenie")
+        return pendingWriteMessage()
     }
 
     private fun pendingWriteMessage(): FileOutcome.PendingWrite = FileOutcome.PendingWrite(
@@ -188,7 +215,7 @@ class LocalFilesystem(
         }
     }
 
-    private fun readOutside(target: Path): String = try {
+    private fun readNow(target: Path): String = try {
         if (!Files.isRegularFile(target) || Files.size(target) > MAX_BYTES) throw FileReadFailed()
         Files.readString(target, UTF_8)
     } catch (_: FileReadFailed) {
@@ -243,7 +270,6 @@ class LocalFilesystem(
     private sealed interface Staged {
         class InsideWrite(val relativePath: String, val content: String) : Staged
         class OutsideWrite(val path: Path, val content: String) : Staged
-        class OutsideRead(val path: Path) : Staged
     }
 
     private class FileRefused : Exception()

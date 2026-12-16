@@ -17,7 +17,7 @@ class PendingShellCommands(
     private val onOutput: (id: String, output: String) -> Unit = { _, _ -> },
     private val permit: RequestPermit? = null,
 ) : ApprovalEffect {
-    private val pending = LinkedHashMap<String, String>()
+    private val pending = LinkedHashMap<String, MutableList<String>>()
     private val gate = Any()
 
     fun stage(command: String): String = plan(command).message
@@ -30,16 +30,13 @@ class PendingShellCommands(
     }
 
     override suspend fun commit(id: String) {
-        val command = synchronized(gate) { pending[id] } ?: return
+        val commands = synchronized(gate) { pending[id] }.orEmpty()
         val extra = permit?.peekCommands(id).orEmpty()
-        val primary = runner?.run(command) ?: throw ShellCommandFailed()
-        val parts = mutableListOf(primary)
-        for (more in extra) {
-            parts += try {
-                runner.run(more)
-            } catch (_: ShellCommandFailed) {
-                "Nie udało się wykonać polecenia."
-            }
+        val all = commands + extra
+        if (all.isEmpty()) return
+        val parts = mutableListOf<String>()
+        for (command in all) {
+            parts += runner?.run(command) ?: throw ShellCommandFailed()
         }
         onOutput(id, parts.joinToString("\n\n"))
         synchronized(gate) { pending.remove(id) }
@@ -72,7 +69,7 @@ class PendingShellCommands(
         }
         val title = "Polecenie: " + clean.lineSequence().first().take(TITLE_LIMIT)
         val id = approvals.record(title)
-        synchronized(gate) { pending[id] = clean }
+        synchronized(gate) { pending[id] = mutableListOf(clean) }
         log.info("run_command czeka na zatwierdzenie zmiany komputera")
         return Plan(
             "Polecenie nie zostało uruchomione. Czeka na zatwierdzenie: $APPROVALS_PAGE_URL " +
@@ -97,7 +94,7 @@ class PendingShellCommands(
     }
 }
 
-/** Zapis, usunięcie albo instalacja. Taka komenda zawsze czeka na własną zgodę. */
+/** Zapis, usunięcie albo instalacja. Każde takie polecenie pyta osobno. */
 internal fun changesTheComputer(command: String): Boolean {
     val text = command.lowercase()
     if (DELETE.containsMatchIn(text)) return true

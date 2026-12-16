@@ -68,7 +68,7 @@ class KoogSystemAgent(
             "You are the system agent. $POLISH_ANSWER_INSTRUCTION $POLISH_REPLY " +
                 "Odpowiadasz na pytania o terminal, zasoby i Dockera. " +
                 "Komenda bez zapisu, usunięcia i instalacji rusza od razu. " +
-                "Zapis, usunięcie i instalacja czekają na osobną zgodę. " +
+                "Każdy zapis, usunięcie i instalacja pytają osobno. " +
                 "Gdy narzędzie powie, że krok się powtarza, zatrzymaj się i powiedz to. " +
                 "Polecenie rusza w kontenerze, nie na hoście."
     }

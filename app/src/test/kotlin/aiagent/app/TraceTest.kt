@@ -29,7 +29,7 @@ import io.opentelemetry.api.common.AttributeKey
 import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter
 import io.opentelemetry.sdk.trace.SdkTracerProvider
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor
-import java.nio.file.Path
+import java.nio.file.Files
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -45,7 +45,8 @@ class TraceTest {
             .build()
         AgentTraces.installTracer(provider.get("aiagent"))
         val board = InMemoryTaskBoard()
-        val sink = aiagent.agent.filesystem.WriteApprovalSink { "unused" }
+        val root = Files.createTempDirectory("trace-write")
+        val files = LocalFilesystem(root, board.asWriteApprovalSink())
         val agent = KoogMainAgent(
             router = object : ModelRouter {
                 override val providerName: String = "script"
@@ -55,10 +56,10 @@ class TraceTest {
                 override fun model(): LLModel = OllamaModels.Meta.LLAMA_3_2
             },
             approvals = board.asApprovalRecorder(),
-            files = LocalFilesystem(Path.of("."), sink),
-            commands = PendingShellCommands(null, sink),
-            fetches = PendingFetches(null, sink),
-            browser = PendingBrowser(null, sink),
+            files = files,
+            commands = PendingShellCommands(null, board.asCommandApprovalSink()),
+            fetches = PendingFetches(null, board.asFetchApprovalSink()),
+            browser = PendingBrowser(null, board.asBrowserApprovalSink()),
             results = board.asOperationResults(),
             coding = object : CodingAgent {
                 override suspend fun handle(task: String): String = error("kod")
@@ -70,7 +71,7 @@ class TraceTest {
                 override suspend fun handle(task: String): String = error("system")
             },
         )
-        application { module(agent = agent, board = board) }
+        application { module(agent = agent, board = board, files = files) }
 
         val chat = client.post("/v1/chat/completions") {
             contentType(ContentType.Application.Json)
@@ -84,10 +85,12 @@ class TraceTest {
         val spans = exporter.finishedSpanItems
         assertTrue(spans.any { it.name == "model.call" })
         val tool = spans.single { it.name == "tool.call" }
-        assertEquals("request_approval", tool.attributes.get(AttributeKey.stringKey("tool.name")))
+        assertEquals("write_file", tool.attributes.get(AttributeKey.stringKey("tool.name")))
         val decision = spans.single { it.name == "approval.decision" }
         assertEquals("approved", decision.attributes.get(AttributeKey.stringKey("decision")))
+        assertEquals("nowa", Files.readString(root.resolve("note.txt")))
         provider.close()
+        root.toFile().deleteRecursively()
     }
 
     private class ScriptedExecutor : PromptExecutor() {
@@ -101,7 +104,11 @@ class TraceTest {
             step += 1
             if (step == 1) {
                 return Message.Assistant(
-                    MessagePartCall(id = "call-1", tool = "request_approval", args = """{"title":"span-test"}"""),
+                    MessagePartCall(
+                        id = "call-1",
+                        tool = "write_file",
+                        args = """{"path":"note.txt","content":"nowa"}""",
+                    ),
                     ResponseMetaInfo.Empty,
                     "tool_calls",
                 )

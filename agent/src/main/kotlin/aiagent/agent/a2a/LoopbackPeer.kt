@@ -1,9 +1,11 @@
 package aiagent.agent.a2a
 
 import java.util.UUID
+import kotlinx.serialization.Serializable
 import org.slf4j.LoggerFactory
 
 /** Jedno zadanie od głównego agenta do jednego peera. */
+@Serializable
 data class PeerTask(
     val id: String,
     val sender: String,
@@ -12,6 +14,7 @@ data class PeerTask(
 )
 
 /** Odpowiedź peera na jedno zadanie. */
+@Serializable
 data class PeerReply(
     val taskId: String,
     val peer: String,
@@ -47,7 +50,7 @@ fun interface AgentExchange {
     suspend fun send(task: PeerTask): PeerReply
 }
 
-/** Wysyłka zostaje w tym procesie. Inna maszyna nie jest adresem. */
+/** Wysyłka zostaje w tym procesie. Pusty `A2A_PEER_URL` wybiera tę ścieżkę. */
 class LoopbackExchange(
     private val peer: AgentPeer = LoopbackPeer(),
 ) : AgentExchange {

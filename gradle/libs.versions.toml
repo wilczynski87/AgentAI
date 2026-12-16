@@ -21,6 +21,7 @@ ktor-server-content-negotiation = { module = "io.ktor:ktor-server-content-negoti
 ktor-serialization-kotlinx-json = { module = "io.ktor:ktor-serialization-kotlinx-json" }
 ktor-server-cors = { module = "io.ktor:ktor-server-cors" }
 ktor-client-cio = { module = "io.ktor:ktor-client-cio" }
+ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation" }
 kotlin-sdk = { module = "io.modelcontextprotocol:kotlin-sdk", version.ref = "mcp" }
 ktor-server-test-host = { module = "io.ktor:ktor-server-test-host" }
 koog-agents = { module = "ai.koog:koog-agents", version.ref = "koog" }

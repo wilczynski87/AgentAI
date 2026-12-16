@@ -48,9 +48,10 @@ internal fun renderApprovals(tasks: List<AgentTask>): String {
             <p class="lead">Jedna operacja, jedna decyzja. Podgląd agentów jest na
               <a href="/panel">panelu</a>. Czat jest w Open WebUI
               (<a href="http://localhost:3001">localhost:3001</a>, model <code>agent.main</code>).
-              Odczyt pliku w dozwolonym katalogu nie czeka na zgodę. Zapis pliku czeka tutaj
-              i wykonuje się dopiero po zatwierdzeniu. Polecenie czeka tutaj i rusza w kontenerze
-              dopiero po zatwierdzeniu. Pobranie strony rusza dopiero po zatwierdzeniu.
+              W jednej rozmowie jest jedno zatwierdzenie odczytu. Po nim kolejne odczyty,
+              także poza katalogiem, oraz otwarcie i kliknięcie nie pytają. Zapis, usunięcie
+              i instalacja pytają za każdym razem i ruszają dopiero po zatwierdzeniu.
+              Strona jest pobierana od razu.
               Po zatwierdzeniu wynik trafia od razu do tej samej rozmowy, bez kolejnej wiadomości.
               Inna prośba tylko zapisuje decyzję.</p>
             <h2>Oczekujące</h2>

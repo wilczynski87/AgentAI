@@ -1,6 +1,8 @@
 package aiagent.app
 
 import aiagent.agent.KoogMainAgent
+import aiagent.agent.a2a.PeerLink
+import aiagent.agent.a2a.peerLink
 import aiagent.agent.MainAgent
 import aiagent.agent.approval.ApprovalRecorder
 import aiagent.agent.approval.ApprovalEffect
@@ -59,7 +61,7 @@ fun main() {
     val files = projectFilesystem(allowedFilesRoot(env), board, permit)
     val commands = pendingCommands(env, board, permit)
     val fetches = pendingFetches(env, board, permit)
-    val browser = pendingBrowser(env, board)
+    val browser = pendingBrowser(env, board, permit)
     val memory = conversationMemory(env)
     val agent = KoogMainAgent.fromEnvironment(
         env,
@@ -95,7 +97,13 @@ fun main() {
             "Klient MCP playwright jest ustawiony"
         },
     )
-    log.info("A2A: peer loopback jest w tym procesie")
+    log.info(
+        when (peerLink(env)) {
+            PeerLink.LOOPBACK -> "A2A: peer loopback jest w tym procesie"
+            PeerLink.REMOTE -> "A2A: peer zdalny jest ustawiony"
+            PeerLink.INVALID -> "A2A: adres peera nie jest http ani https"
+        },
+    )
     agent.startupNote?.let { log.info(it) }
     val port = env("PORT")?.toIntOrNull() ?: 8080
     embeddedServer(Netty, port = port, host = "0.0.0.0") {
@@ -143,7 +151,7 @@ fun Application.module(
         null
     }
     val tabs = browser ?: if (agent == null) {
-        pendingBrowser({ name -> System.getenv(name) }, board)
+        pendingBrowser({ name -> System.getenv(name) }, board, permit)
     } else {
         null
     }
@@ -196,6 +204,7 @@ fun Application.module(
             )
         }
         chatRoutes(mainAgent, conversation, schedule)
+        peerRoutes(mainAgent)
         approvalRoutes(
             board,
             listOfNotNull<ApprovalEffect>(filesystem, shell, pages, tabs),
@@ -227,10 +236,12 @@ private fun Application.reminderLoop(existing: ReminderScheduler?): ReminderSche
 private fun pendingBrowser(
     env: (String) -> String?,
     board: TaskBoard,
+    permit: RequestPermit,
 ): PendingBrowser = PendingBrowser(
     session = browserSession(env),
     approvals = board.asBrowserApprovalSink(),
     onOutput = { id, output -> board.recordOutput(id, output) },
+    permit = permit,
 )
 
 private fun pendingFetches(
@@ -260,7 +271,7 @@ fun TaskBoard.asApprovalRecorder(): ApprovalRecorder = ApprovalRecorder { title 
     submit(title, PermissionLevel.READ, "agent.main", BoundConversation.id(), BoundConversation.task())
 }
 
-/** Odczyt poza katalogiem projektu. Plik jest czytany dopiero po zatwierdzeniu tego rekordu. */
+/** Jedno zatwierdzenie odczytu w rozmowie. Po nim kolejne odczyty nie pytają. */
 fun TaskBoard.asReadApprovalSink(): WriteApprovalSink = WriteApprovalSink { title ->
     submit(title, PermissionLevel.READ, "agent.main", BoundConversation.id(), BoundConversation.task()).id
 }

@@ -1,15 +1,16 @@
 package aiagent.agent.approval
 
 /**
- * Jedno żądanie użytkownika zatrzymuje powtórzony krok.
- * Strona i komenda bez zmiany komputera nie pytają. Zapis, usunięcie i instalacja pytają osobno.
- * Ten sam krok drugi raz zatrzymuje się.
+ * Jedno żądanie zatrzymuje powtórzony krok.
+ * Jedna rozmowa ma jedno zatwierdzenie odczytu. Po nim kolejne odczyty nie pytają.
+ * Zapis, usunięcie i instalacja pytają za każdym razem.
  */
 class RequestPermit {
     private val gate = Any()
     private val seen = HashSet<String>()
     private val internetByRequest = HashMap<String, String>()
     private val terminalByRequest = HashMap<String, String>()
+    private val readByChat = HashMap<String, String>()
     private val granted = HashSet<String>()
     private val fetches = HashMap<String, MutableList<String>>()
     private val commands = HashMap<String, MutableList<String>>()
@@ -29,6 +30,26 @@ class RequestPermit {
     fun terminalGate(): Gate {
         val key = CurrentRequest.key() ?: return Gate.NONE
         return synchronized(gate) { gateOf(terminalByRequest[key]) }
+    }
+
+    /**
+     * Jedno zatwierdzenie odczytu na rozmowę.
+     * Bez rozmowy odczyt rusza od razu. Drugi raz w tej samej rozmowie nie zakłada nowego wiersza.
+     */
+    fun takeReadTurn(create: () -> String): ReadTurn {
+        val chat = CurrentRequest.chatId() ?: return ReadTurn.Now
+        return synchronized(gate) {
+            val existing = readByChat[chat]
+            when {
+                existing == null -> {
+                    val id = create()
+                    readByChat[chat] = id
+                    ReadTurn.First(id)
+                }
+                existing in granted -> ReadTurn.Now
+                else -> ReadTurn.Waiting
+            }
+        }
     }
 
     fun beginInternet(id: String) {
@@ -76,7 +97,14 @@ class RequestPermit {
             granted.remove(id)
             internetByRequest.entries.removeIf { it.value == id }
             terminalByRequest.entries.removeIf { it.value == id }
+            readByChat.entries.removeIf { it.value == id }
         }
+    }
+
+    sealed class ReadTurn {
+        data object Now : ReadTurn()
+        data object Waiting : ReadTurn()
+        data class First(val id: String) : ReadTurn()
     }
 
     private fun gateOf(id: String?): Gate = when {
@@ -99,3 +127,9 @@ const val INTERNET_ALREADY: String =
 
 const val TERMINAL_ALREADY: String =
     "To żądanie ma już jedną zgodę na terminal. Tego polecenia nie pytam drugi raz."
+
+const val READ_TITLE: String = "Odczyt w tej rozmowie"
+
+const val READ_ALREADY: String = "Ta rozmowa ma już jedno zatwierdzenie odczytu."
+
+const val READ_ASK: String = "Odczyt czeka na zatwierdzenie: $APPROVALS_PAGE_URL"

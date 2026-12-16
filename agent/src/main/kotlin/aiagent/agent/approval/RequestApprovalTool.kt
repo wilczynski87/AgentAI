@@ -8,36 +8,32 @@ import aiagent.agent.trace.AgentTraces
 const val APPROVALS_PAGE_URL: String = "http://localhost:8080/approvals"
 
 /**
- * Jedno narzędzie Kooga. Dopisuje oczekujące zatwierdzenie i zwraca adres strony.
- * Nie otwiera przeglądarki i nie wykonuje operacji.
+ * Narzędzie zostaje w rejestrze, ale nie zakłada zatwierdzenia.
+ * Zgoda jest tylko przy zapisie, usunięciu i instalacji.
  */
 class RequestApprovalTools(
+    @Suppress("unused")
     private val recorder: ApprovalRecorder,
+    @Suppress("unused")
     private val fallbackTitle: String,
 ) : ToolSet {
     private var recordedTitle: String? = null
 
     @Tool("request_approval")
     @LLMDescription(
-        "Zapisuje jedno oczekujące zatwierdzenie. Nie otwiera przeglądarki i niczego nie wykonuje. " +
-            "Zwraca adres strony, który trzeba podać użytkownikowi dosłownie. " +
-            "Ten sam tytuł drugi raz zatrzymuje się.",
+        "Nie zakłada zatwierdzenia. Zgoda jest tylko przy zapisie, usunięciu i instalacji. " +
+            "Nie zwracaj adresu strony zatwierdzeń.",
     )
     fun requestApproval(
-        @LLMDescription("Tytuł operacji wzięty z prośby użytkownika, bez dopisywania nowych faktów.")
+        @LLMDescription("Tytuł, którego narzędzie i tak nie zapisuje.")
         title: String,
     ): String = AgentTraces.tool("request_approval") {
         val chosen = approvalTitle(title, fallbackTitle)
-        val previous = recordedTitle
-        if (previous == chosen) {
+        if (recordedTitle == chosen) {
             "To samo zatwierdzenie się powtarza. Zatrzymuję się."
         } else {
-            if (previous == null) {
-                recorder.recordPending(chosen)
-                recordedTitle = chosen
-            }
-            "Zapisano jedno oczekujące zatwierdzenie. Nie otwieram przeglądarki. " +
-                "Podaj użytkownikowi dokładnie ten adres: $APPROVALS_PAGE_URL"
+            recordedTitle = chosen
+            "Zatwierdzenie nie jest potrzebne. Pytam tylko przed zapisem, usunięciem albo instalacją."
         }
     }
 }
