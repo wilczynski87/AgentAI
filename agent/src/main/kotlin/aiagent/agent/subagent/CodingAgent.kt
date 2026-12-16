@@ -47,7 +47,9 @@ class KoogCodingAgent(
             onPendingRead = { requested = true },
         )
         val shellTools = ShellTools(commands) { requested = true }
-        val chosen = router.forTurn(task)
+        val prepared = router.prepare(task)
+        val chosen = prepared.router
+        val promptText = prepared.english ?: english.prepare(task)
         val agent = AIAgent(
             promptExecutor = chosen.executor(),
             llmModel = chosen.model(),
@@ -58,7 +60,7 @@ class KoogCodingAgent(
             systemPrompt = SYSTEM_PROMPT,
             id = "coding",
         )
-        val reply = AgentTraces.model { agent.use { it.run(english.prepare(task)) } }
+        val reply = AgentTraces.model { agent.use { it.run(promptText) } }
         return replyWithFileText(replyWithApprovalPage(reply, requested), readText)
     }
 

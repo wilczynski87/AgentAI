@@ -38,7 +38,9 @@ class KoogSystemAgent(
         log.info("Agent system bierze zadanie")
         var requested = false
         val shellTools = ShellTools(commands) { requested = true }
-        val chosen = router.forTurn(task)
+        val prepared = router.prepare(task)
+        val chosen = prepared.router
+        val promptText = prepared.english ?: english.prepare(task)
         val agent = AIAgent(
             promptExecutor = chosen.executor(),
             llmModel = chosen.model(),
@@ -46,7 +48,7 @@ class KoogSystemAgent(
             systemPrompt = SYSTEM_PROMPT,
             id = "system",
         )
-        val reply = AgentTraces.model { agent.use { it.run(english.prepare(task)) } }
+        val reply = AgentTraces.model { agent.use { it.run(promptText) } }
         return replyWithApprovalPage(reply, requested)
     }
 

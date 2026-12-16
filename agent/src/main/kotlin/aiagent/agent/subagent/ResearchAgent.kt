@@ -36,7 +36,9 @@ class KoogResearchAgent(
         log.info("Agent research bierze zadanie")
         var requested = false
         val fetchTools = FetchTools(fetches) { requested = true }
-        val chosen = router.forTurn(task)
+        val prepared = router.prepare(task)
+        val chosen = prepared.router
+        val promptText = prepared.english ?: english.prepare(task)
         val agent = AIAgent(
             promptExecutor = chosen.executor(),
             llmModel = chosen.model(),
@@ -44,7 +46,7 @@ class KoogResearchAgent(
             systemPrompt = SYSTEM_PROMPT,
             id = "research",
         )
-        val reply = AgentTraces.model { agent.use { it.run(english.prepare(task)) } }
+        val reply = AgentTraces.model { agent.use { it.run(promptText) } }
         return replyWithApprovalPage(reply, requested)
     }
 

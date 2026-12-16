@@ -1,5 +1,7 @@
 package aiagent.agent.router
 
+import ai.koog.agents.core.agent.AIAgent
+import ai.koog.agents.core.tools.ToolRegistry
 import ai.koog.prompt.executor.clients.anthropic.AnthropicLLMClient
 import ai.koog.prompt.executor.clients.anthropic.AnthropicModels
 import ai.koog.prompt.executor.clients.openai.OpenAIClientSettings
@@ -10,10 +12,14 @@ import ai.koog.prompt.executor.model.PromptExecutor
 import ai.koog.prompt.executor.ollama.client.OllamaClient
 import ai.koog.prompt.executor.ollama.client.OllamaModels
 import ai.koog.prompt.llm.LLModel
+import ai.koog.utils.io.use
+import aiagent.agent.trace.AgentTraces
+import java.util.concurrent.ConcurrentHashMap
+import org.slf4j.LoggerFactory
 
 /**
  * Szew dostawcy modelu. Jawne `MODEL_PROVIDER` buduje jednego klienta.
- * Pusta wartość zostawia Ollamę i podmienia klienta tylko dla trudnego zadania.
+ * Pusta wartość pyta darmowy model online, kto ma odpowiedzieć.
  */
 interface ModelRouter {
     val providerName: String
@@ -22,43 +28,106 @@ interface ModelRouter {
 
     fun forTurn(userTurn: String): ModelRouter = this
 
+    /**
+     * Jedna decyzja dla tej wypowiedzi.
+     * `english` ustawione oznacza, że tłumaczenie już jest i drugie wywołanie nie jest potrzebne.
+     */
+    suspend fun prepare(userTurn: String): PreparedTurn = PreparedTurn(forTurn(userTurn), null)
+
     fun executor(): PromptExecutor
 
     fun model(): LLModel
 }
 
-fun modelRouter(env: (String) -> String?): ModelRouter {
+class PreparedTurn(
+    val router: ModelRouter,
+    val english: String?,
+)
+
+fun modelRouter(
+    env: (String) -> String?,
+    classify: (suspend (String) -> String)? = null,
+): ModelRouter {
     if (!env("MODEL_PROVIDER").isNullOrBlank()) return ChosenModelRouter(selectModel(env))
-    return DifficultyModelRouter(env)
+    val key = env("OPENROUTER_API_KEY")?.trim()?.takeIf { it.isNotEmpty() }
+    if (key == null) {
+        return ChosenModelRouter(
+            selectModel { name -> if (name == "MODEL_PROVIDER") "ollama" else env(name) },
+            note = "Brak OPENROUTER_API_KEY. Zostaje Ollama. Reguły słów kluczowych nie wybierają modelu.",
+        )
+    }
+    return FreeOnlineModelRouter(env, classify ?: { text -> askFreeRouter(env, text) })
 }
 
-class DifficultyModelRouter(
+class FreeOnlineModelRouter(
     private val env: (String) -> String?,
+    private val classify: suspend (String) -> String,
 ) : ModelRouter {
-    private val local = ChosenModelRouter(selectModel(env))
-    private val cloud = cloudForHardTask(env)?.let { ChosenModelRouter(it) }
+    private val ollama = ChosenModelRouter(
+        selectModel { name -> if (name == "MODEL_PROVIDER") "ollama" else env(name) },
+    )
+    private val clients = ConcurrentHashMap<String, ChosenModelRouter>()
 
-    override val providerName: String = local.providerName
-    override val modelId: String = local.modelId
-    override val startupNote: String? = cloud?.let {
-        "MODEL_PROVIDER nie jest ustawione. Krótki czat i proste pytania zostają na Ollamie. " +
-            "Trudne zadanie, także poza kodem, idzie do ${it.providerName}."
+    override val providerName: String = "openrouter"
+    override val modelId: String = DEFAULT_ROUTER_MODEL
+    override val startupNote: String? =
+        "Jedno wywołanie darmowego modelu $DEFAULT_ROUTER_MODEL wybiera model i poprawia tekst na angielski. " +
+            "Ollama dostaje zadanie tylko wtedy, gdy ten model uzna je za łatwe i szybkie. " +
+            "W pozostałych przypadkach odpowiada darmowy model. Płatne modele nie są domyślne."
+
+    override suspend fun prepare(userTurn: String): PreparedTurn {
+        val raw = try {
+            classify(userTurn)
+        } catch (error: Exception) {
+            log.warn("Router online nie wybrał modelu ({})", error.javaClass.simpleName)
+            ""
+        }
+        val route = parseOnlineRoute(raw, userTurn, freeAnswerModel(env))
+        val chosen = if (route.easyAndFast) ollama else client(route.freeModelId)
+        log.info(
+            "Router online: łatwe i szybkie={}, odpowiedź={} ({})",
+            route.easyAndFast,
+            chosen.providerName,
+            chosen.modelId,
+        )
+        return PreparedTurn(chosen, route.english)
     }
 
-    override fun forTurn(userTurn: String): ModelRouter =
-        if (cloud != null && taskNeedsCloudModel(userTurn)) cloud else local
+    override fun executor(): PromptExecutor = client(modelId).executor()
 
-    override fun executor(): PromptExecutor = local.executor()
+    override fun model(): LLModel = client(modelId).model()
 
-    override fun model(): LLModel = local.model()
+    private fun client(modelId: String): ChosenModelRouter =
+        clients.computeIfAbsent(modelId) { id ->
+            ChosenModelRouter(openRouterSelection(env, id))
+        }
+
+    private companion object {
+        private val log = LoggerFactory.getLogger(FreeOnlineModelRouter::class.java)
+    }
+}
+
+internal suspend fun askFreeRouter(env: (String) -> String?, text: String): String {
+    val chosen = ChosenModelRouter(openRouterSelection(env, DEFAULT_ROUTER_MODEL))
+    val agent = AIAgent(
+        promptExecutor = chosen.executor(),
+        llmModel = chosen.model(),
+        toolRegistry = ToolRegistry {},
+        systemPrompt = routerPrompt(freeAnswerModel(env)),
+        id = "router",
+    )
+    return AgentTraces.model {
+        agent.use { it.run(text.take(ROUTER_INPUT_LIMIT)) }
+    }.trim()
 }
 
 class ChosenModelRouter(
     private val selection: ModelSelection,
+    note: String? = selection.startupNote,
 ) : ModelRouter {
     override val providerName: String = selection.providerName
     override val modelId: String = selection.modelId
-    override val startupNote: String? = selection.startupNote
+    override val startupNote: String? = note
 
     private val promptExecutor: PromptExecutor by lazy {
         when (selection.provider) {
@@ -90,3 +159,5 @@ class ChosenModelRouter(
         ModelProviderKind.ANTHROPIC -> AnthropicModels.Haiku_4_5.copy(id = selection.modelId)
     }
 }
+
+private const val ROUTER_INPUT_LIMIT: Int = 6000

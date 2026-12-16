@@ -1,0 +1,102 @@
+package aiagent.agent.router
+
+/**
+ * Jedno wywołanie darmowego modelu online. Słowa kluczowe nie biorą w tym udziału.
+ * Ollama dostaje zadanie tylko przy `EASY: yes`. Inaczej odpowiada model z listy `:free`.
+ */
+data class OnlineRoute(
+    val easyAndFast: Boolean,
+    val freeModelId: String,
+    val english: String,
+)
+
+val FREE_MODEL_IDS: Set<String> = linkedSetOf(
+    "google/gemma-4-31b-it:free",
+    "google/gemma-4-26b-a4b-it:free",
+    "z-ai/glm-5.3:free",
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "nvidia/nemotron-3.5-super-vl:free",
+    "nvidia/nemotron-3.5-lightning:free",
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+    "meta/muse-ember-1.1:free",
+    "recursive/flint-v1.1:free",
+    "scaledown/toolcall:free",
+    "scaledown/toolcall-fast:free",
+    "liquid/lfm-3-1.7b:free",
+)
+
+const val DEFAULT_FREE_ANSWER_MODEL: String = "google/gemma-4-31b-it:free"
+const val DEFAULT_ROUTER_MODEL: String = "nvidia/nemotron-3.5-lightning:free"
+
+fun freeAnswerModel(env: (String) -> String?): String {
+    val requested = env("OPENROUTER_MODEL")?.trim()?.lowercase()
+    return if (requested != null && requested in FREE_MODEL_IDS) requested else DEFAULT_FREE_ANSWER_MODEL
+}
+
+fun routerPrompt(fallbackModel: String): String {
+    val models = FREE_MODEL_IDS.joinToString("\n") { id -> "- $id" }
+    return "You route one user message. Reply in exactly this shape and nothing else:\n" +
+        "EASY: yes or no\n" +
+        "MODEL: one id\n" +
+        "ENGLISH: the corrected English text\n" +
+        "EASY is yes only when a small local model can answer quickly: a short greeting, " +
+        "a simple fact, or a one-step question. No files, no tools, no commands, no browsing, " +
+        "and no multi-step work. Otherwise EASY is no.\n" +
+        "When EASY is yes, MODEL is ollama.\n" +
+        "When EASY is no, MODEL is one of these free models:\n" +
+        models + "\n" +
+        "If you are unsure, EASY is no and MODEL is $fallbackModel.\n" +
+        "Never name a paid model. Ids without the :free suffix are forbidden.\n" +
+        "ENGLISH corrects the spelling and translates the user message to English. " +
+        "Keep URLs, file paths, shell commands, and code unchanged.\n" +
+        "Do not answer the user."
+}
+
+fun parseOnlineRoute(
+    raw: String,
+    source: String,
+    fallbackModel: String = DEFAULT_FREE_ANSWER_MODEL,
+): OnlineRoute {
+    val fallback = fallbackModel.takeIf { it in FREE_MODEL_IDS } ?: DEFAULT_FREE_ANSWER_MODEL
+    val text = unwrapRouteText(raw)
+    val easyWord = EASY_LINE.find(text)?.groupValues?.get(1)?.lowercase()
+    val named = MODEL_LINE.find(text)?.groupValues?.get(1)?.normalizeModelId()
+    val english = englishFrom(text, source)
+    return OnlineRoute(
+        easyAndFast = easyWord in EASY_YES,
+        freeModelId = if (named != null && named in FREE_MODEL_IDS) named else fallback,
+        english = english,
+    )
+}
+
+private val EASY_YES = setOf("yes", "tak", "true")
+
+private val EASY_LINE = Regex("(?im)^\\s*EASY\\s*:\\s*(yes|no|tak|nie|true|false)\\b")
+
+private val MODEL_LINE = Regex("(?im)^\\s*MODEL\\s*:\\s*([^\\s]+)")
+
+private val ENGLISH_MARK = Regex("(?im)^\\s*ENGLISH\\s*:\\s*")
+
+private val THINK_BLOCK = Regex("(?is)<think>.*?</think>")
+
+private val FENCE = Regex("(?s)^```[a-zA-Z0-9]*\\s*(.*)\\s*```\\s*$")
+
+private fun unwrapRouteText(raw: String): String {
+    val withoutThink = raw.replace(THINK_BLOCK, "").trim()
+    return FENCE.find(withoutThink)?.groupValues?.get(1)?.trim() ?: withoutThink
+}
+
+private fun englishFrom(text: String, source: String): String {
+    val mark = ENGLISH_MARK.find(text) ?: return source.trim()
+    val body = text.substring(mark.range.last + 1)
+    val cleaned = body.lineSequence()
+        .filterNot { line -> line.trim().matches(HEADER_LINE) }
+        .joinToString("\n")
+        .trim()
+    return cleaned.ifBlank { source.trim() }
+}
+
+private val HEADER_LINE = Regex("(?i)(?:EASY|MODEL)\\s*:.*")
+
+private fun String.normalizeModelId(): String =
+    trim().trim('"', '\'', '`', ',', '.', ';').lowercase()

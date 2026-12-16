@@ -43,7 +43,7 @@ import org.slf4j.LoggerFactory
 
 /**
  * Główny agent. Jawne `MODEL_PROVIDER` idzie do jednego klienta.
- * Pusta wartość zostawia Ollamę i woła chmurę tylko dla trudnego zadania.
+ * Pusta wartość pyta jeden darmowy model online, kto ma odpowiedzieć.
  *
  * Stabilne API Kooga 1.4.0 to [ai.koog.prompt.executor.llms.MultiLLMPromptExecutor]
  * oraz `OllamaClient`, `OpenAILLMClient` i `AnthropicLLMClient`.
@@ -95,8 +95,9 @@ class KoogMainAgent(
                 SubAgentKind.SYSTEM -> system.handle(userTurn)
             }
         }
-        val chosen = router.forTurn(userTurn)
-        log.info("Wybrany dostawca: {}", chosen.providerName)
+        val prepared = router.prepare(userTurn)
+        val chosen = prepared.router
+        log.info("Wybrany dostawca: {} ({})", chosen.providerName, chosen.modelId)
         var requested = false
         var readText: String? = null
         val approvalTools = RequestApprovalTools(
@@ -130,7 +131,8 @@ class KoogMainAgent(
             systemPrompt = SYSTEM_PROMPT,
             id = "main",
         )
-        val reply = AgentTraces.model { agent.use { it.run(english.prepare(userTurn)) } }
+        val promptText = prepared.english ?: english.prepare(userTurn)
+        val reply = AgentTraces.model { agent.use { it.run(promptText) } }
         return replyWithFileText(replyWithApprovalPage(reply, requested), readText)
     }
 
@@ -139,8 +141,9 @@ class KoogMainAgent(
      * Nie ma narzędzi, więc nie prosi drugi raz o ten sam adres i nigdzie nie publikuje.
      */
     suspend fun continueWith(origin: String, material: String): String {
-        val chosen = router.forTurn(origin)
-        log.info("Główny agent dokańcza zadanie na pobranej treści")
+        val prepared = router.prepare(origin)
+        val chosen = prepared.router
+        log.info("Główny agent dokańcza zadanie na pobranej treści ({})", chosen.modelId)
         val agent = AIAgent(
             promptExecutor = chosen.executor(),
             llmModel = chosen.model(),
@@ -148,7 +151,8 @@ class KoogMainAgent(
             systemPrompt = CONTINUE_PROMPT,
             id = "continue",
         )
-        val task = english.prepare(origin.trim().take(ORIGIN_LIMIT))
+        val translated = prepared.english ?: english.prepare(origin.trim().take(ORIGIN_LIMIT))
+        val task = translated.trim().take(ORIGIN_LIMIT)
         val prompt = "User task:\n$task\n\n" +
             "The page is already fetched. Do not ask for the same URL and do not publish the ad.\n\n" +
             material.trim().take(MATERIAL_LIMIT)

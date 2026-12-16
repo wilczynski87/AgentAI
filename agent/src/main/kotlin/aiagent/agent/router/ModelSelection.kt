@@ -2,8 +2,8 @@ package aiagent.agent.router
 
 /**
  * Wybór dostawcy. Ustawione `MODEL_PROVIDER` obowiązuje każde wywołanie.
- * Pusta wartość zostawia Ollamę, a [taskNeedsCloudModel] może wskazać chmurę.
- * Pusty klucz chmurowy zostawia Ollamę.
+ * Pusta wartość zostawia decyzję darmowemu modelowi online, gdy jest klucz OpenRouter.
+ * Pusty klucz chmurowy zostawia Ollamę. Płatny model nie jest domyślny.
  */
 enum class ModelProviderKind {
     OLLAMA,
@@ -72,17 +72,6 @@ fun selectModel(env: (String) -> String?): ModelSelection {
     }
 }
 
-/**
- * Puste `MODEL_PROVIDER` zostawia Ollamę. Trudne zadanie idzie do OpenRouter,
- * a gdy brakuje jego klucza — do OpenAI, potem do Anthropic. Jawne `MODEL_PROVIDER` wygrywa.
- */
-fun selectModelForTurn(env: (String) -> String?, userTurn: String): ModelSelection {
-    if (!env("MODEL_PROVIDER").isNullOrBlank()) return selectModel(env)
-    val local = selectModel(env)
-    if (!taskNeedsCloudModel(userTurn)) return local
-    return cloudForHardTask(env) ?: local
-}
-
 internal fun parseProvider(raw: String?): ModelProviderKind = when (raw?.trim()?.lowercase()) {
     "openrouter" -> ModelProviderKind.OPENROUTER
     "openai" -> ModelProviderKind.OPENAI
@@ -90,39 +79,27 @@ internal fun parseProvider(raw: String?): ModelProviderKind = when (raw?.trim()?
     else -> ModelProviderKind.OLLAMA
 }
 
-internal fun cloudForHardTask(env: (String) -> String?): ModelSelection? {
+fun openRouterSelection(env: (String) -> String?, modelId: String): ModelSelection {
+    val key = env("OPENROUTER_API_KEY")?.trim()?.takeIf { it.isNotEmpty() }
     val ollamaBaseUrl = env("OLLAMA_BASE_URL").orNonBlank(DEFAULT_OLLAMA_BASE_URL)
-    val openRouterKey = env("OPENROUTER_API_KEY")?.trim()?.takeIf { it.isNotEmpty() }
-    if (openRouterKey != null) {
+    val ollamaModel = env("OLLAMA_MODEL").orNonBlank(DEFAULT_OLLAMA_MODEL)
+    val freeId = modelId.trim().lowercase().takeIf { it in FREE_MODEL_IDS } ?: freeAnswerModel(env)
+    if (key == null) {
         return ModelSelection(
-            provider = ModelProviderKind.OPENROUTER,
-            modelId = env("OPENROUTER_MODEL").orNonBlank(DEFAULT_OPENROUTER_MODEL),
+            provider = ModelProviderKind.OLLAMA,
+            modelId = ollamaModel,
             ollamaBaseUrl = ollamaBaseUrl,
-            apiKey = openRouterKey,
-            missingKeyFor = null,
+            apiKey = null,
+            missingKeyFor = ModelProviderKind.OPENROUTER,
         )
     }
-    val openAiKey = env("OPENAI_API_KEY")?.trim()?.takeIf { it.isNotEmpty() }
-    if (openAiKey != null) {
-        return ModelSelection(
-            provider = ModelProviderKind.OPENAI,
-            modelId = env("OPENAI_MODEL").orNonBlank(DEFAULT_OPENAI_MODEL),
-            ollamaBaseUrl = ollamaBaseUrl,
-            apiKey = openAiKey,
-            missingKeyFor = null,
-        )
-    }
-    val anthropicKey = env("ANTHROPIC_API_KEY")?.trim()?.takeIf { it.isNotEmpty() }
-    if (anthropicKey != null) {
-        return ModelSelection(
-            provider = ModelProviderKind.ANTHROPIC,
-            modelId = env("ANTHROPIC_MODEL").orNonBlank(DEFAULT_ANTHROPIC_MODEL),
-            ollamaBaseUrl = ollamaBaseUrl,
-            apiKey = anthropicKey,
-            missingKeyFor = null,
-        )
-    }
-    return null
+    return ModelSelection(
+        provider = ModelProviderKind.OPENROUTER,
+        modelId = freeId,
+        ollamaBaseUrl = ollamaBaseUrl,
+        apiKey = key,
+        missingKeyFor = null,
+    )
 }
 
 private fun cloudOrOllama(
@@ -157,5 +134,5 @@ const val DEFAULT_OLLAMA_BASE_URL: String = "http://localhost:11434"
 const val DEFAULT_OLLAMA_MODEL: String = "llama3.2"
 const val DEFAULT_OPENAI_MODEL: String = "gpt-4o-mini"
 const val DEFAULT_ANTHROPIC_MODEL: String = "claude-haiku-4-5"
-const val DEFAULT_OPENROUTER_MODEL: String = "openai/gpt-4o-mini"
+const val DEFAULT_OPENROUTER_MODEL: String = DEFAULT_FREE_ANSWER_MODEL
 const val OPENROUTER_API_BASE: String = "https://openrouter.ai/api/v1"

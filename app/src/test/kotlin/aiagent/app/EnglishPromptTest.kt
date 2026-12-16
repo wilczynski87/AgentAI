@@ -15,9 +15,11 @@ import aiagent.agent.filesystem.WriteApprovalSink
 import aiagent.agent.mcp.PendingFetches
 import aiagent.agent.mcp.PendingShellCommands
 import aiagent.agent.mcp.ShellCommandRunner
+import aiagent.agent.prompt.EnglishPrompt
 import aiagent.agent.prompt.ModelEnglishPrompt
 import aiagent.agent.prompt.POLISH_REPLY
 import aiagent.agent.router.ModelRouter
+import aiagent.agent.router.PreparedTurn
 import aiagent.agent.subagent.CodingAgent
 import aiagent.agent.subagent.ResearchAgent
 import aiagent.agent.subagent.SystemAgent
@@ -100,6 +102,47 @@ class EnglishPromptTest {
         assertTrue(reply.contains("Czeka na zatwierdzenie"))
         assertTrue(executor.userTexts.isEmpty())
         assertEquals("Polecenie: echo ok", board.list().single().operation)
+    }
+
+    @Test
+    fun oneRouterCallSuppliesEnglishAndTheAnswerDoesNotTranslateAgain() {
+        val executor = RecordingExecutor()
+        var prepares = 0
+        val router = object : ModelRouter {
+            override val providerName: String = "openrouter"
+            override val modelId: String = "google/gemma-4-31b-it:free"
+            override val startupNote: String? = null
+            override suspend fun prepare(userTurn: String): PreparedTurn {
+                prepares += 1
+                assertEquals("napisz ogloszenie o koparke", userTurn)
+                return PreparedTurn(this, "Write an advertisement about an excavator.")
+            }
+            override fun executor(): PromptExecutor = executor
+            override fun model(): LLModel = OllamaModels.Meta.LLAMA_3_2.copy(id = modelId)
+        }
+        val agent = KoogMainAgent(
+            router = router,
+            approvals = ApprovalRecorder {},
+            files = LocalFilesystem(Path.of("."), WriteApprovalSink { "unused" }),
+            commands = PendingShellCommands(null, WriteApprovalSink { "unused" }),
+            fetches = PendingFetches(null, WriteApprovalSink { "unused" }),
+            coding = object : CodingAgent {
+                override suspend fun handle(task: String): String = "nie-kod"
+            },
+            research = object : ResearchAgent {
+                override suspend fun handle(task: String): String = "nie-research"
+            },
+            system = object : SystemAgent {
+                override suspend fun handle(task: String): String = "nie-system"
+            },
+            english = EnglishPrompt { error("drugie tłumaczenie") },
+        )
+        val reply = runBlocking { agent.reply("napisz ogloszenie o koparke") }
+        assertEquals(1, prepares)
+        assertEquals("Ogłoszenie: koparka do wynajęcia.", reply)
+        assertEquals(listOf("Write an advertisement about an excavator."), executor.userTexts)
+        assertTrue(executor.taskSystem.contains(POLISH_REPLY))
+        assertFalse(executor.userTexts.any { it.contains("ogloszenie") })
     }
 
     private class RecordingExecutor : PromptExecutor() {
