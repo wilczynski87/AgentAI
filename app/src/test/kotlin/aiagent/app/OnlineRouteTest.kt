@@ -8,6 +8,9 @@ import aiagent.agent.router.isUpstreamLimit
 import aiagent.agent.router.nextFreeModelId
 import aiagent.agent.router.modelRouter
 import aiagent.agent.router.parseOnlineRoute
+import aiagent.agent.prompt.POLISH_ANSWER_INSTRUCTION
+import aiagent.agent.prompt.replyNeedsPolishRewrite
+import aiagent.agent.router.answerPrompt
 import aiagent.agent.router.promptWithEnglish
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -233,6 +236,24 @@ class OnlineRouteTest {
         assertTrue(prompt.contains("kontynuacja rozmowy"))
         assertTrue(prompt.contains("user: Hi, how are you?"))
         assertFalse(prompt.contains("Cześć"))
+        val asked = answerPrompt(turn, prepared.english)
+        assertTrue(asked.endsWith(POLISH_ANSWER_INSTRUCTION))
+        assertTrue(asked.contains("user: Hi, how are you?"))
+        assertFalse(asked.contains("Cześć"))
+    }
+
+    @Test
+    fun theStoredEnglishLibraryReplyNeedsAPolishRewrite() {
+        val stored = "I'll prepare a comprehensive, multi-step development plan for a public library " +
+            "covering departments, staffing, a 5-year budget, and risk management. " +
+            "Let me write this extensively."
+        assertTrue(replyNeedsPolishRewrite(stored))
+        assertFalse(
+            replyNeedsPolishRewrite(
+                "Opracowanie biblioteki publicznej: działy, personel, budżet na pięć lat i ryzyko.",
+            ),
+        )
+        assertFalse(replyNeedsPolishRewrite("Tak, u mnie dobrze."))
     }
 
     @Test

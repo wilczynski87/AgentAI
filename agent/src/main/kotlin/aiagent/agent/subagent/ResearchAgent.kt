@@ -8,10 +8,12 @@ import aiagent.agent.mcp.FetchTools
 import aiagent.agent.mcp.PendingFetches
 import aiagent.agent.mcp.isBrowserTask
 import aiagent.agent.prompt.EnglishPrompt
+import aiagent.agent.prompt.POLISH_ANSWER_INSTRUCTION
 import aiagent.agent.prompt.POLISH_REPLY
+import aiagent.agent.prompt.ensurePolishReply
 import aiagent.agent.router.ModelRouter
 import aiagent.agent.router.answerOnFreeModels
-import aiagent.agent.router.promptWithEnglish
+import aiagent.agent.router.answerPrompt
 import aiagent.agent.trace.AgentTraces
 import org.slf4j.LoggerFactory
 
@@ -40,7 +42,10 @@ class KoogResearchAgent(
         val fetchTools = FetchTools(fetches) { requested = true }
         val prepared = router.prepare(task)
         val chosen = prepared.router
-        val promptText = prepared.english?.let { promptWithEnglish(task, it) } ?: english.prepare(task)
+        val promptText = answerPrompt(
+            if (prepared.english != null) task else english.prepare(task),
+            prepared.english,
+        )
         val reply = answerOnFreeModels(router, chosen) { active ->
             val agent = AIAgent(
                 promptExecutor = active.executor(),
@@ -49,7 +54,8 @@ class KoogResearchAgent(
                 systemPrompt = SYSTEM_PROMPT,
                 id = "research",
             )
-            AgentTraces.model { agent.use { it.run(promptText) } }
+            val raw = AgentTraces.model { agent.use { it.run(promptText) } }
+            ensurePolishReply(router, active, raw)
         }
         return replyWithApprovalPage(reply, requested)
     }
@@ -57,7 +63,7 @@ class KoogResearchAgent(
     private companion object {
         private val log = LoggerFactory.getLogger(KoogResearchAgent::class.java)
         private const val SYSTEM_PROMPT: String =
-            "You are the research agent. The user message is English. $POLISH_REPLY " +
+            "You are the research agent. $POLISH_ANSWER_INSTRUCTION $POLISH_REPLY " +
                 "Szukasz informacji przez fetch_url. " +
                 "W jednym żądaniu użytkownika pierwsza strona czeka na jedną zgodę. " +
                 "Kolejnych stron nie pytaj. Gdy narzędzie powie, że krok się powtarza, zatrzymaj się i powiedz to."

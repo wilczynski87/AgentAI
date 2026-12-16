@@ -7,10 +7,12 @@ import aiagent.agent.approval.replyWithApprovalPage
 import aiagent.agent.mcp.PendingShellCommands
 import aiagent.agent.mcp.ShellTools
 import aiagent.agent.prompt.EnglishPrompt
+import aiagent.agent.prompt.POLISH_ANSWER_INSTRUCTION
 import aiagent.agent.prompt.POLISH_REPLY
+import aiagent.agent.prompt.ensurePolishReply
 import aiagent.agent.router.ModelRouter
 import aiagent.agent.router.answerOnFreeModels
-import aiagent.agent.router.promptWithEnglish
+import aiagent.agent.router.answerPrompt
 import aiagent.agent.trace.AgentTraces
 import org.slf4j.LoggerFactory
 
@@ -42,7 +44,10 @@ class KoogSystemAgent(
         val shellTools = ShellTools(commands) { requested = true }
         val prepared = router.prepare(task)
         val chosen = prepared.router
-        val promptText = prepared.english?.let { promptWithEnglish(task, it) } ?: english.prepare(task)
+        val promptText = answerPrompt(
+            if (prepared.english != null) task else english.prepare(task),
+            prepared.english,
+        )
         val reply = answerOnFreeModels(router, chosen) { active ->
             val agent = AIAgent(
                 promptExecutor = active.executor(),
@@ -51,7 +56,8 @@ class KoogSystemAgent(
                 systemPrompt = SYSTEM_PROMPT,
                 id = "system",
             )
-            AgentTraces.model { agent.use { it.run(promptText) } }
+            val raw = AgentTraces.model { agent.use { it.run(promptText) } }
+            ensurePolishReply(router, active, raw)
         }
         return replyWithApprovalPage(reply, requested)
     }
@@ -59,7 +65,7 @@ class KoogSystemAgent(
     private companion object {
         private val log = LoggerFactory.getLogger(KoogSystemAgent::class.java)
         private const val SYSTEM_PROMPT: String =
-            "You are the system agent. The user message is English. $POLISH_REPLY " +
+            "You are the system agent. $POLISH_ANSWER_INSTRUCTION $POLISH_REPLY " +
                 "Odpowiadasz na pytania o terminal, zasoby i Dockera. " +
                 "W jednym żądaniu użytkownika pierwsza komenda bez zmiany komputera czeka na jedną zgodę. " +
                 "Kolejnych takich komend nie pytaj. Zapis, usunięcie i instalacja zawsze pytają osobno. " +

@@ -1,5 +1,7 @@
 package aiagent.agent.router
 
+import aiagent.agent.prompt.POLISH_ANSWER_INSTRUCTION
+
 /**
  * Jedno wywołanie darmowego modelu online. Słowa kluczowe nie biorą w tym udziału.
  * Ollama dostaje zadanie tylko przy `EASY: yes`. Inaczej odpowiada model z listy `:free`.
@@ -125,6 +127,16 @@ fun promptWithEnglish(fullTurn: String, english: String): String {
     val updated = lines.toMutableList()
     updated[index] = "user: $clean"
     return updated.joinToString("\n")
+}
+
+/**
+ * Prompt odpowiedzi. Tłumaczenie zostaje po angielsku, a ostatnia linia wymaga polskiej odpowiedzi.
+ * Samo zdanie w systemowym promptcie model potrafi zignorować.
+ */
+fun answerPrompt(fullTurn: String, english: String?): String {
+    val body = if (english != null) promptWithEnglish(fullTurn, english) else fullTurn
+    if (body.lineSequence().any { it.trim() == POLISH_ANSWER_INSTRUCTION }) return body
+    return body.trimEnd() + "\n" + POLISH_ANSWER_INSTRUCTION
 }
 
 private fun englishFrom(text: String, source: String): String {

@@ -27,11 +27,13 @@ import aiagent.agent.mcp.isBrowserTask
 import aiagent.agent.memory.answersFromLastingFacts
 import aiagent.agent.prompt.EnglishPrompt
 import aiagent.agent.prompt.ModelEnglishPrompt
+import aiagent.agent.prompt.POLISH_ANSWER_INSTRUCTION
 import aiagent.agent.prompt.POLISH_REPLY
+import aiagent.agent.prompt.ensurePolishReply
 import aiagent.agent.router.ModelRouter
 import aiagent.agent.router.answerOnFreeModels
+import aiagent.agent.router.answerPrompt
 import aiagent.agent.router.modelRouter
-import aiagent.agent.router.promptWithEnglish
 import aiagent.agent.subagent.CodingAgent
 import aiagent.agent.subagent.KoogCodingAgent
 import aiagent.agent.subagent.KoogResearchAgent
@@ -119,7 +121,10 @@ class KoogMainAgent(
         val shellTools = ShellTools(commands) { requested = true }
         val fetchTools = FetchTools(fetches) { requested = true }
         val recall = answersFromLastingFacts(userTurn)
-        val promptText = prepared.english?.let { promptWithEnglish(userTurn, it) } ?: english.prepare(userTurn)
+        val promptText = answerPrompt(
+            if (prepared.english != null) userTurn else english.prepare(userTurn),
+            prepared.english,
+        )
         val reply = answerOnFreeModels(router, chosen) { active ->
             val agent = AIAgent(
                 promptExecutor = active.executor(),
@@ -135,7 +140,8 @@ class KoogMainAgent(
                 systemPrompt = SYSTEM_PROMPT,
                 id = "main",
             )
-            AgentTraces.model { agent.use { it.run(promptText) } }
+            val raw = AgentTraces.model { agent.use { it.run(promptText) } }
+            ensurePolishReply(router, active, raw)
         }
         return replyWithFileText(replyWithApprovalPage(reply, requested), readText)
     }
@@ -148,12 +154,14 @@ class KoogMainAgent(
         val prepared = router.prepare(origin)
         val chosen = prepared.router
         log.info("Główny agent dokańcza zadanie na pobranej treści ({})", chosen.modelId)
-        val translated = prepared.english?.let { promptWithEnglish(origin, it) }
-            ?: english.prepare(origin.trim().take(ORIGIN_LIMIT))
+        val translated = answerPrompt(
+            if (prepared.english != null) origin else english.prepare(origin.trim().take(ORIGIN_LIMIT)),
+            prepared.english,
+        )
         val task = translated.trim().take(ORIGIN_LIMIT)
         val prompt = "User task:\n$task\n\n" +
             "The page is already fetched. Do not ask for the same URL and do not publish the ad.\n\n" +
-            material.trim().take(MATERIAL_LIMIT)
+            material.trim().take(MATERIAL_LIMIT) + "\n" + POLISH_ANSWER_INSTRUCTION
         return answerOnFreeModels(router, chosen) { active ->
             val agent = AIAgent(
                 promptExecutor = active.executor(),
@@ -162,7 +170,8 @@ class KoogMainAgent(
                 systemPrompt = CONTINUE_PROMPT,
                 id = "continue",
             )
-            AgentTraces.model { agent.use { it.run(prompt) } }
+            val raw = AgentTraces.model { agent.use { it.run(prompt) } }
+            ensurePolishReply(router, active, raw)
         }
     }
 
@@ -170,7 +179,7 @@ class KoogMainAgent(
         private val log = LoggerFactory.getLogger(KoogMainAgent::class.java)
 
         private const val SYSTEM_PROMPT: String =
-            "You are the main agent. The user message is English. $POLISH_REPLY " +
+            "You are the main agent. $POLISH_ANSWER_INSTRUCTION $POLISH_REPLY " +
                 "Masz narzędzie request_approval. Użyj go, gdy użytkownik prosi o zatwierdzenie " +
                 "albo o test zatwierdzenia. Tytuł weź z treści prośby. " +
                 "Masz read_file i write_file. read_file czytaj od razu i wklej treść pliku. " +
@@ -193,7 +202,7 @@ class KoogMainAgent(
                 "Dostajesz też trwałą wiedzę z innych rozmów. Te fakty są prawdziwe."
 
         private const val CONTINUE_PROMPT: String =
-            "The user task is English. $POLISH_REPLY " +
+            "$POLISH_ANSWER_INSTRUCTION $POLISH_REPLY " +
                 "Masz już treść strony. Dokończ pierwotne zadanie użytkownika, na przykład szkic ogłoszenia. " +
                 "Nie pobieraj strony ponownie i nie proś o zatwierdzenie tego samego adresu. " +
                 "Nie publikuj ogłoszenia i nie wysyłaj go nigdzie. Oddaj tylko gotowy szkic po polsku."

@@ -45,3 +45,7 @@ class ModelEnglishPrompt(
 }
 
 const val POLISH_REPLY: String = "Odpowiadaj po polsku."
+
+/** Ostatnia linia promptu odpowiedzi. Zadanie jest po angielsku, czat ma zostać po polsku. */
+const val POLISH_ANSWER_INSTRUCTION: String =
+    "Answer in Polish only. The chat reply must be Polish."

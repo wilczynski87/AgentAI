@@ -10,10 +10,12 @@ import aiagent.agent.filesystem.replyWithFileText
 import aiagent.agent.mcp.PendingShellCommands
 import aiagent.agent.mcp.ShellTools
 import aiagent.agent.prompt.EnglishPrompt
+import aiagent.agent.prompt.POLISH_ANSWER_INSTRUCTION
 import aiagent.agent.prompt.POLISH_REPLY
+import aiagent.agent.prompt.ensurePolishReply
 import aiagent.agent.router.ModelRouter
 import aiagent.agent.router.answerOnFreeModels
-import aiagent.agent.router.promptWithEnglish
+import aiagent.agent.router.answerPrompt
 import aiagent.agent.trace.AgentTraces
 import org.slf4j.LoggerFactory
 
@@ -51,7 +53,10 @@ class KoogCodingAgent(
         val shellTools = ShellTools(commands) { requested = true }
         val prepared = router.prepare(task)
         val chosen = prepared.router
-        val promptText = prepared.english?.let { promptWithEnglish(task, it) } ?: english.prepare(task)
+        val promptText = answerPrompt(
+            if (prepared.english != null) task else english.prepare(task),
+            prepared.english,
+        )
         val reply = answerOnFreeModels(router, chosen) { active ->
             val agent = AIAgent(
                 promptExecutor = active.executor(),
@@ -63,7 +68,8 @@ class KoogCodingAgent(
                 systemPrompt = SYSTEM_PROMPT,
                 id = "coding",
             )
-            AgentTraces.model { agent.use { it.run(promptText) } }
+            val raw = AgentTraces.model { agent.use { it.run(promptText) } }
+            ensurePolishReply(router, active, raw)
         }
         return replyWithFileText(replyWithApprovalPage(reply, requested), readText)
     }
@@ -71,7 +77,7 @@ class KoogCodingAgent(
     private companion object {
         private val log = LoggerFactory.getLogger(KoogCodingAgent::class.java)
         private const val SYSTEM_PROMPT: String =
-            "You are the coding agent. The user message is English. $POLISH_REPLY " +
+            "You are the coding agent. $POLISH_ANSWER_INSTRUCTION $POLISH_REPLY " +
                 "Odczyt w katalogu projektu jest od razu. " +
                 "Zapis w katalogu oraz odczyt i zapis poza nim tylko proszą o zatwierdzenie " +
                 "i nic nie zmieniają wcześniej. run_command też tylko prosi o zatwierdzenie. " +

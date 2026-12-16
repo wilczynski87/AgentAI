@@ -17,7 +17,9 @@ import aiagent.agent.mcp.PendingShellCommands
 import aiagent.agent.mcp.ShellCommandRunner
 import aiagent.agent.prompt.EnglishPrompt
 import aiagent.agent.prompt.ModelEnglishPrompt
+import aiagent.agent.prompt.POLISH_ANSWER_INSTRUCTION
 import aiagent.agent.prompt.POLISH_REPLY
+import aiagent.agent.prompt.replyNeedsPolishRewrite
 import aiagent.agent.router.ModelRouter
 import aiagent.agent.router.PreparedTurn
 import aiagent.agent.subagent.CodingAgent
@@ -140,13 +142,64 @@ class EnglishPromptTest {
         val reply = runBlocking { agent.reply("napisz ogloszenie o koparke") }
         assertEquals(1, prepares)
         assertEquals("Ogłoszenie: koparka do wynajęcia.", reply)
-        assertEquals(listOf("Write an advertisement about an excavator."), executor.userTexts)
+        assertTrue(executor.userTexts.single().startsWith("Write an advertisement about an excavator."))
         assertTrue(executor.taskSystem.contains(POLISH_REPLY))
+        assertTrue(executor.taskSystem.contains(POLISH_ANSWER_INSTRUCTION))
+        assertFalse(executor.taskSystem.contains("The user message is English"))
+        assertTrue(executor.userTexts.single().contains(POLISH_ANSWER_INSTRUCTION))
         assertFalse(executor.userTexts.any { it.contains("ogloszenie") })
     }
 
-    private class RecordingExecutor : PromptExecutor() {
+    @Test
+    fun englishFreeModelReplyIsRewrittenToPolishByTheSameFreeModel() {
+        val english = "I'll prepare a comprehensive, multi-step development plan for a public library " +
+            "covering departments, staffing, a 5-year budget, and risk management. " +
+            "Let me write this extensively."
+        val executor = RecordingExecutor(englishAnswer = english)
+        val freeId = "nvidia/nemotron-3-ultra-550b-a55b:free"
+        val router = object : ModelRouter {
+            override val providerName: String = "openrouter"
+            override val modelId: String = freeId
+            override val startupNote: String? = null
+            override suspend fun prepare(userTurn: String): PreparedTurn =
+                PreparedTurn(this, "Prepare a long plan for a public library.")
+            override fun executor(): PromptExecutor = executor
+            override fun model(): LLModel = OllamaModels.Meta.LLAMA_3_2.copy(id = modelId)
+        }
+        val agent = KoogMainAgent(
+            router = router,
+            approvals = ApprovalRecorder {},
+            files = LocalFilesystem(Path.of("."), WriteApprovalSink { "unused" }),
+            commands = PendingShellCommands(null, WriteApprovalSink { "unused" }),
+            fetches = PendingFetches(null, WriteApprovalSink { "unused" }),
+            coding = object : CodingAgent {
+                override suspend fun handle(task: String): String = "nie-kod"
+            },
+            research = object : ResearchAgent {
+                override suspend fun handle(task: String): String = "nie-research"
+            },
+            system = object : SystemAgent {
+                override suspend fun handle(task: String): String = "nie-system"
+            },
+            english = EnglishPrompt { error("drugie tłumaczenie") },
+        )
+        val reply = runBlocking {
+            agent.reply("Przygotuj długie opracowanie o bibliotece publicznej, działach i budżecie.")
+        }
+        assertEquals("Opracowanie biblioteki: działy, personel, budżet i ryzyko.", reply)
+        assertFalse(replyNeedsPolishRewrite(reply))
+        assertTrue(executor.userTexts.first().contains(POLISH_ANSWER_INSTRUCTION))
+        assertTrue(executor.userTexts.last().contains("public library"))
+        assertEquals(listOf(freeId, freeId), executor.modelIds)
+        assertTrue(executor.systems.last().contains("Rewrite it into Polish"))
+    }
+
+    private class RecordingExecutor(
+        private val englishAnswer: String? = null,
+    ) : PromptExecutor() {
         val userTexts = mutableListOf<String>()
+        val modelIds = mutableListOf<String>()
+        val systems = mutableListOf<String>()
         var translation: String = ""
         var task: String = ""
         var taskSystem: String = ""
@@ -159,13 +212,25 @@ class EnglishPromptTest {
             val user = prompt.messages.filterIsInstance<Message.User>().joinToString("\n") { it.textContent() }
             val system = prompt.messages.filterIsInstance<Message.System>().joinToString("\n") { it.textContent() }
             userTexts += user
-            val reply = if (system.contains("Correct the spelling")) {
-                translation = user
-                "Write an advertisement about an excavator."
-            } else {
-                task = user
-                taskSystem = system
-                "Ogłoszenie: koparka do wynajęcia."
+            modelIds += model.id
+            systems += system
+            val reply = when {
+                system.contains("Correct the spelling") -> {
+                    translation = user
+                    "Write an advertisement about an excavator."
+                }
+                system.contains("Rewrite it into Polish") ->
+                    "Opracowanie biblioteki: działy, personel, budżet i ryzyko."
+                englishAnswer != null -> {
+                    task = user
+                    taskSystem = system
+                    englishAnswer
+                }
+                else -> {
+                    task = user
+                    taskSystem = system
+                    "Ogłoszenie: koparka do wynajęcia."
+                }
             }
             return Message.Assistant(reply, ResponseMetaInfo.Empty)
         }
