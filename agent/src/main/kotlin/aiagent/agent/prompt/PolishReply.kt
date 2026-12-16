@@ -4,7 +4,7 @@ import ai.koog.agents.core.agent.AIAgent
 import ai.koog.agents.core.tools.ToolRegistry
 import ai.koog.utils.io.use
 import aiagent.agent.router.ModelRouter
-import aiagent.agent.router.isUpstreamLimit
+import aiagent.agent.router.isSkippableFreeFailure
 import aiagent.agent.trace.AgentTraces
 import org.slf4j.LoggerFactory
 
@@ -53,10 +53,10 @@ suspend fun ensurePolishReply(owner: ModelRouter, answeredBy: ModelRouter, reply
                 log.info("Poprawka modelu {} nadal nie jest po polsku.", current.modelId)
             }
         } catch (error: Exception) {
-            val limited = current.providerName == "openrouter" &&
+            val skip = current.providerName == "openrouter" &&
                 current.modelId.endsWith(":free") &&
-                isUpstreamLimit(error)
-            if (!limited) {
+                isSkippableFreeFailure(error)
+            if (!skip) {
                 log.warn("Nie udało się poprawić języka ({})", error.javaClass.simpleName)
                 return reply
             }

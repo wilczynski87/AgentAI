@@ -3,8 +3,11 @@ package aiagent.app
 import aiagent.agent.router.DEFAULT_FREE_ANSWER_MODEL
 import aiagent.agent.router.DEFAULT_OLLAMA_MODEL
 import aiagent.agent.router.DEFAULT_ROUTER_MODEL
+import aiagent.agent.router.SLOW_FREE_MODEL_IDS
 import aiagent.agent.router.FREE_MODEL_IDS
 import aiagent.agent.router.isUpstreamLimit
+import aiagent.agent.router.answerOnFreeModels
+import aiagent.agent.router.isSkippableFreeFailure
 import aiagent.agent.router.nextFreeModelId
 import aiagent.agent.router.modelRouter
 import aiagent.agent.router.parseOnlineRoute
@@ -89,7 +92,8 @@ class OnlineRouteTest {
         }
         val prepared = runBlocking { router.prepare("Odczytaj plik notatek.") }
         assertEquals(listOf("Odczytaj plik notatek."), seen)
-        assertEquals("nvidia/nemotron-3-ultra-550b-a55b:free", prepared.router.modelId)
+        assertEquals("z-ai/glm-5.3:free", prepared.router.modelId)
+        assertFalse(prepared.router.modelId in SLOW_FREE_MODEL_IDS)
         assertTrue(requireNotNull(prepared.english).contains("https://example.com"))
         assertTrue(prepared.english!!.contains("echo ok"))
     }
@@ -204,15 +208,52 @@ class OnlineRouteTest {
     }
 
     @Test
-    fun aLimitedFreeModelYieldsToTheNextFreeModel() {
+    fun aLimitedOrSilentFreeModelYieldsToAPromptOne() {
         assertEquals(
-            "nvidia/nemotron-3-ultra-550b-a55b:free",
+            "nvidia/nemotron-3.5-lightning:free",
             nextFreeModelId(setOf("google/gemma-4-31b-it:free")),
         )
-        assertTrue(requireNotNull(nextFreeModelId(emptySet())).endsWith(":free"))
+        val first = requireNotNull(nextFreeModelId(emptySet()))
+        assertTrue(first.endsWith(":free"))
+        assertFalse(first in SLOW_FREE_MODEL_IDS)
         assertTrue(isUpstreamLimit(IllegalStateException("Status code: 429")))
-        assertFalse(isUpstreamLimit(IllegalStateException("connection refused")))
+        assertTrue(isSkippableFreeFailure(java.net.SocketTimeoutException("Read timed out")))
+        assertTrue(isSkippableFreeFailure(IllegalStateException("Status code: 429")))
+        assertFalse(isSkippableFreeFailure(IllegalStateException("connection refused")))
         assertFalse("meta/muse-ember-1.1:free" in FREE_MODEL_IDS)
+        val route = parseOnlineRoute(
+            "EASY: no\nMODEL: nvidia/nemotron-3-ultra-550b-a55b:free\nENGLISH: Plan the library.",
+            "Przygotuj plan biblioteki.",
+        )
+        assertEquals(DEFAULT_FREE_ANSWER_MODEL, route.freeModelId)
+        assertFalse(route.freeModelId in SLOW_FREE_MODEL_IDS)
+    }
+
+    @Test
+    fun aSilentFreeCallMovesToTheNextPromptModel() {
+        val seen = mutableListOf<String>()
+        val fastId = "liquid/lfm-3-1.7b:free"
+        val owner = object : aiagent.agent.router.ModelRouter {
+            override val providerName: String = "openrouter"
+            override val modelId: String = DEFAULT_ROUTER_MODEL
+            override val startupNote: String? = null
+            override fun anotherFree(excluded: Set<String>): aiagent.agent.router.ModelRouter? =
+                if (fastId in excluded) null else stubRouter(fastId)
+            override fun executor(): ai.koog.prompt.executor.model.PromptExecutor = error("nie")
+            override fun model(): ai.koog.prompt.llm.LLModel = error("nie")
+        }
+        val result = runBlocking {
+            answerOnFreeModels(owner, stubRouter("google/gemma-4-31b-it:free")) { active ->
+                seen += active.modelId
+                if (active.modelId.startsWith("google/")) {
+                    throw java.net.SocketTimeoutException("timed out")
+                }
+                "Plan biblioteki po polsku."
+            }
+        }
+        assertEquals(listOf("google/gemma-4-31b-it:free", fastId), seen)
+        assertEquals("Plan biblioteki po polsku.", result)
+        assertTrue(seen.none { it in SLOW_FREE_MODEL_IDS })
     }
 
     @Test
@@ -291,6 +332,14 @@ class OnlineRouteTest {
             "Keep the command echo ok\nand the page https://example.com/oferta.",
             route.english,
         )
+    }
+
+    private fun stubRouter(id: String) = object : aiagent.agent.router.ModelRouter {
+        override val providerName: String = "openrouter"
+        override val modelId: String = id
+        override val startupNote: String? = null
+        override fun executor(): ai.koog.prompt.executor.model.PromptExecutor = error("nie")
+        override fun model(): ai.koog.prompt.llm.LLModel = error("nie")
     }
 
     private fun router(easy: Boolean, model: String, english: String) = modelRouter(openRouterEnv()) {

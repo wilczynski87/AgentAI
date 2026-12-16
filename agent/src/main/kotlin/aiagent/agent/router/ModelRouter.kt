@@ -3,6 +3,7 @@ package aiagent.agent.router
 import ai.koog.prompt.dsl.prompt
 import ai.koog.prompt.executor.clients.anthropic.AnthropicLLMClient
 import ai.koog.prompt.executor.clients.anthropic.AnthropicModels
+import ai.koog.prompt.executor.clients.ConnectionTimeoutConfig
 import ai.koog.prompt.executor.clients.openai.OpenAIClientSettings
 import ai.koog.prompt.executor.clients.openai.OpenAILLMClient
 import ai.koog.prompt.executor.clients.openai.OpenAIModels
@@ -146,6 +147,11 @@ class ChosenModelRouter(
                     settings = OpenAIClientSettings(
                         baseUrl = OPENROUTER_API_BASE,
                         chatCompletionsPath = "chat/completions",
+                        timeoutConfig = ConnectionTimeoutConfig(
+                            requestTimeoutMillis = FREE_ANSWER_TIMEOUT_MS,
+                            connectTimeoutMillis = 15_000,
+                            socketTimeoutMillis = FREE_ANSWER_TIMEOUT_MS,
+                        ),
                     ),
                 ),
             )
@@ -184,13 +190,13 @@ suspend fun <T> answerOnFreeModels(
         try {
             return invoke(current)
         } catch (error: Exception) {
-            val limited = current.providerName == "openrouter" &&
+            val skip = current.providerName == "openrouter" &&
                 current.modelId.endsWith(":free") &&
-                isUpstreamLimit(error)
-            if (!limited || retries >= FREE_LIMIT_RETRIES) throw error
+                isSkippableFreeFailure(error)
+            if (!skip || retries >= FREE_LIMIT_RETRIES) throw error
             excluded += current.modelId
             val next = owner.anotherFree(excluded) ?: throw error
-            retryLog.info("Darmowy model {} jest ograniczony. Następny: {}", current.modelId, next.modelId)
+            retryLog.info("Darmowy model {} nie odpowiada. Następny: {}", current.modelId, next.modelId)
             retries += 1
             current = next
         }
