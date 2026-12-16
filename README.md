@@ -85,7 +85,7 @@ Pierwsze pobranie modelu trwa. Bez tego czat zwróci błąd bramy (502), a ekran
 
 ### Czat
 
-Otwórz [http://localhost:3000](http://localhost:3000). Logowania nie ma (`WEBUI_AUTH=False`). Wybierz model `agent.main`. To jedyny model z `GET /v1/models`.
+Otwórz [http://localhost:3001](http://localhost:3001). Logowania nie ma (`WEBUI_AUTH=False`). Wybierz model `agent.main`. To jedyny model z `GET /v1/models`.
 
 Open WebUI woła nasz proces zmiennymi (ustawione w `compose.yaml`):
 
