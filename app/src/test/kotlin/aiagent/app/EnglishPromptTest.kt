@@ -81,9 +81,13 @@ class EnglishPromptTest {
             override fun executor(): PromptExecutor = executor
             override fun model(): LLModel = OllamaModels.Meta.LLAMA_3_2
         }
+        val ran = mutableListOf<String>()
         val board = InMemoryTaskBoard()
         val commands = PendingShellCommands(
-            runner = ShellCommandRunner { error("przed zgodą") },
+            runner = ShellCommandRunner { command ->
+                ran += command
+                "ok"
+            },
             approvals = board.asCommandApprovalSink(),
         )
         val agent = KoogMainAgent(
@@ -101,9 +105,11 @@ class EnglishPromptTest {
             system = aiagent.agent.subagent.KoogSystemAgent(router, commands),
         )
         val reply = runBlocking { agent.reply("Uruchom w terminalu: echo ok") }
-        assertTrue(reply.contains("Czeka na zatwierdzenie"))
+        assertTrue(reply.contains("ok"))
+        assertFalse(reply.contains("Czeka na zatwierdzenie"))
         assertTrue(executor.userTexts.isEmpty())
-        assertEquals("Polecenie: echo ok", board.list().single().operation)
+        assertEquals(listOf("echo ok"), ran)
+        assertTrue(board.list().isEmpty())
     }
 
     @Test

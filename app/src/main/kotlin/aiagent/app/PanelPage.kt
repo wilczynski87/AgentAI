@@ -68,7 +68,7 @@ internal fun renderPanel(
             <h2>Agenci</h2>
             <ul>
               <li><strong>Agent kodu</strong> <code>coding</code><p class="meta">Czyta katalog projektu. Zapis oraz odczyt poza nim czekają na zgodę.</p></li>
-              <li><strong>Agent informacji</strong> <code>research</code><p class="meta">Pobiera stronę po jednej zgodzie. Zwykły odczyt nie otwiera przeglądarki.</p></li>
+              <li><strong>Agent informacji</strong> <code>research</code><p class="meta">Pobiera stronę od razu. Zwykły odczyt nie otwiera przeglądarki.</p></li>
               <li><strong>Agent systemu</strong> <code>system</code><p class="meta">Polecenie, zasoby i Docker. Polecenie rusza w kontenerze po zgodzie.</p></li>
             </ul>
             <h2>Oczekujące zatwierdzenia</h2>

@@ -1,19 +1,18 @@
 package aiagent.agent.mcp
 
-import aiagent.agent.approval.APPROVALS_PAGE_URL
 import aiagent.agent.approval.ApprovalEffect
-import aiagent.agent.approval.INTERNET_ALREADY
 import aiagent.agent.approval.REPEATED_STEP
 import aiagent.agent.approval.RequestPermit
 import aiagent.agent.filesystem.WriteApprovalSink
 import org.slf4j.LoggerFactory
 
 /**
- * Adres czeka na jedną zgodę. [stage] nie woła [fetcher].
- * [commit] woła go raz, po zatwierdzeniu.
+ * Strona jest pobierana od razu. Zapis, usunięcie i instalacja nadal pytają osobno.
+ * Ten sam adres drugi raz w jednym żądaniu zatrzymuje się.
  */
 class PendingFetches(
     private val fetcher: PageFetcher?,
+    @Suppress("unused")
     private val approvals: WriteApprovalSink,
     private val onOutput: (id: String, output: String) -> Unit = { _, _ -> },
     private val permit: RequestPermit? = null,
@@ -24,7 +23,7 @@ class PendingFetches(
 
     fun stage(url: String): String = plan(url).message
 
-    /** Po jednej zgodzie na internet kolejna strona tego żądania jest pobierana od razu. */
+    /** Pobranie nie pyta o zgodę. Ten sam adres drugi raz zwraca zatrzymanie. */
     suspend fun resolve(url: String): String {
         val planned = plan(url)
         val next = planned.fetchNow ?: return planned.message
@@ -76,29 +75,11 @@ class PendingFetches(
         }
         val cached = synchronized(gate) { granted[clean] }
         if (cached != null) {
-            log.info("fetch_url nie prosi drugi raz o ten sam adres")
+            log.info("fetch_url oddaje już pobraną stronę")
             return Plan(cached)
         }
-        if (permit != null) {
-            when (permit.internetGate()) {
-                RequestPermit.Gate.GRANTED -> return Plan("", fetchNow = clean)
-                RequestPermit.Gate.PENDING -> {
-                    permit.queueFetch(clean)
-                    log.info("fetch_url nie prosi drugi raz w tym żądaniu")
-                    return Plan(INTERNET_ALREADY)
-                }
-                RequestPermit.Gate.NONE -> Unit
-            }
-        }
-        val title = "Pobranie: " + clean.take(TITLE_LIMIT)
-        val id = approvals.record(title)
-        synchronized(gate) { pending[id] = clean }
-        permit?.beginInternet(id)
-        log.info("fetch_url czeka na zatwierdzenie")
-        return Plan(
-            "Strona nie została pobrana. Czeka na zatwierdzenie: $APPROVALS_PAGE_URL " +
-                "Po zatwierdzeniu wynik trafia do tej samej rozmowy.",
-        )
+        log.info("fetch_url pobiera stronę bez pytania o zgodę")
+        return Plan("", fetchNow = clean)
     }
 
     private suspend fun fetchGranted(url: String): String = try {
@@ -126,6 +107,5 @@ class PendingFetches(
     private companion object {
         private val log = LoggerFactory.getLogger(PendingFetches::class.java)
         private const val MAX_URL: Int = 2000
-        private const val TITLE_LIMIT: Int = 160
     }
 }

@@ -5,18 +5,17 @@ import ai.koog.agents.core.tools.annotations.Tool
 import ai.koog.agents.core.tools.reflect.ToolSet
 import aiagent.agent.trace.AgentTraces
 
-/** Jedno polecenie, jedno oczekujące zatwierdzenie. Samo narzędzie niczego nie uruchamia. */
+/** Polecenie bez zmiany komputera rusza od razu. Zapis, usunięcie i instalacja pytają. */
 class ShellTools(
     private val commands: PendingShellCommands,
     private val onPending: () -> Unit = {},
 ) : ToolSet {
     @Tool("run_command")
     @LLMDescription(
-        "Prosi o polecenie powłoki. W jednym żądaniu pierwsza komenda bez zmiany komputera " +
-            "tworzy jedno zatwierdzenie. Kolejnych takich komend nie pytaj drugi raz. " +
-            "Zapis, usunięcie i instalacja zawsze pytają osobno. " +
-            "Gdy narzędzie powie, że krok się powtarza, zatrzymaj się. " +
-            "Polecenie rusza w kontenerze, nie na hoście.",
+        "Uruchamia polecenie powłoki w kontenerze, nie na hoście. " +
+            "Komenda bez zapisu, usunięcia i instalacji rusza od razu. " +
+            "Zapis, usunięcie i instalacja czekają na osobną zgodę. " +
+            "Gdy narzędzie powie, że krok się powtarza, zatrzymaj się.",
     )
     suspend fun runCommand(
         @LLMDescription("Jedna linia powłoki, na przykład echo ok.")

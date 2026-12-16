@@ -11,7 +11,9 @@ import aiagent.agent.a2a.peerTaskText
 import aiagent.agent.approval.ApprovalRecorder
 import aiagent.agent.approval.NoApprovedResults
 import aiagent.agent.approval.OperationResults
+import aiagent.agent.approval.REPEATED_STEP
 import aiagent.agent.approval.RequestApprovalTools
+import aiagent.agent.approval.asksToContinue
 import aiagent.agent.approval.formatApprovedResults
 import aiagent.agent.approval.replyWithApprovalPage
 import aiagent.agent.filesystem.FilesystemTools
@@ -42,6 +44,7 @@ import aiagent.agent.subagent.ResearchAgent
 import aiagent.agent.subagent.SubAgentKind
 import aiagent.agent.subagent.SystemAgent
 import aiagent.agent.subagent.chooseSubAgent
+import aiagent.agent.subagent.explicitLookup
 import aiagent.agent.trace.AgentTraces
 import org.slf4j.LoggerFactory
 
@@ -95,7 +98,7 @@ class KoogMainAgent(
             log.info("Główny agent oddaje jedno zadanie: {}", delegated.name.lowercase())
             return when (delegated) {
                 SubAgentKind.CODING -> coding.handle(userTurn)
-                SubAgentKind.RESEARCH -> research.handle(userTurn)
+                SubAgentKind.RESEARCH -> finishResearch(userTurn, research.handle(userTurn))
                 SubAgentKind.SYSTEM -> system.handle(userTurn)
             }
         }
@@ -146,6 +149,19 @@ class KoogMainAgent(
         return replyWithFileText(replyWithApprovalPage(reply, requested), readText)
     }
 
+    private suspend fun finishResearch(userTurn: String, handled: String): String {
+        if (explicitLookup(userTurn) == null || !asksToContinue(userTurn)) return handled
+        if (
+            handled.startsWith("Odmowa") ||
+            handled.startsWith("Nie udało się") ||
+            handled == REPEATED_STEP
+        ) {
+            return handled
+        }
+        log.info("Pobrana strona wraca do pierwotnego zadania")
+        return continueWith(userTurn, handled)
+    }
+
     /**
      * Dokańcza pierwotne zadanie na już pobranej treści.
      * Nie ma narzędzi, więc nie prosi drugi raz o ten sam adres i nigdzie nie publikuje.
@@ -184,12 +200,10 @@ class KoogMainAgent(
                 "albo o test zatwierdzenia. Tytuł weź z treści prośby. " +
                 "Masz read_file i write_file. read_file czytaj od razu i wklej treść pliku. " +
                 "write_file nie zapisuje od razu: plik zmienia się dopiero po zatwierdzeniu. " +
-                "Masz run_command. W jednym żądaniu pierwsza komenda bez zmiany komputera " +
-                "tworzy jedno zatwierdzenie. Kolejnych takich komend nie pytaj. " +
-                "Zapis, usunięcie i instalacja zawsze pytają osobno. " +
+                "Masz run_command. Komenda bez zapisu, usunięcia i instalacji rusza od razu. " +
+                "Zapis, usunięcie i instalacja czekają na osobną zgodę. " +
                 "Polecenie działa w kontenerze, nie na hoście. " +
-                "Masz fetch_url. W jednym żądaniu pierwsza strona tworzy jedno zatwierdzenie. " +
-                "Kolejnych stron nie pytaj. " +
+                "Masz fetch_url. Strona jest pobierana od razu, bez zatwierdzenia. " +
                 "Gdy narzędzie powie, że krok się powtarza, zatrzymaj się i powiedz to po polsku. " +
                 "Nie mów, że zapis, polecenie albo strona już się wykonały, i nie otwieraj przeglądarki. " +
                 "Gdy narzędzie zwróci adres http://localhost:8080/approvals, " +

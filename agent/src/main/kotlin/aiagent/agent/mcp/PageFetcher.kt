@@ -1,6 +1,6 @@
 package aiagent.agent.mcp
 
-/** Jedno pobranie strony. Implementacja nie może iść do sieci przed zatwierdzeniem. */
+/** Jedno pobranie strony. Wołane, gdy narzędzie już dostało adres. */
 fun interface PageFetcher {
     suspend fun fetch(url: String): String
 }

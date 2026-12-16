@@ -17,7 +17,7 @@ import aiagent.agent.router.answerPrompt
 import aiagent.agent.trace.AgentTraces
 import org.slf4j.LoggerFactory
 
-/** Agent informacji w tym samym procesie. Każdy adres czeka na jedno zatwierdzenie. */
+/** Agent informacji w tym samym procesie. Strona jest pobierana od razu. */
 interface ResearchAgent : SubAgent {
     override val kind: SubAgentKind
         get() = SubAgentKind.RESEARCH
@@ -64,9 +64,8 @@ class KoogResearchAgent(
         private val log = LoggerFactory.getLogger(KoogResearchAgent::class.java)
         private const val SYSTEM_PROMPT: String =
             "You are the research agent. $POLISH_ANSWER_INSTRUCTION $POLISH_REPLY " +
-                "Szukasz informacji przez fetch_url. " +
-                "W jednym żądaniu użytkownika pierwsza strona czeka na jedną zgodę. " +
-                "Kolejnych stron nie pytaj. Gdy narzędzie powie, że krok się powtarza, zatrzymaj się i powiedz to."
+                "Szukasz informacji przez fetch_url. Strona jest pobierana od razu, bez zatwierdzenia. " +
+                "Gdy narzędzie powie, że krok się powtarza, zatrzymaj się i powiedz to."
     }
 }
 

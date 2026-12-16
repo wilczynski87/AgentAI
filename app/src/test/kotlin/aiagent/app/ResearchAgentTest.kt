@@ -12,16 +12,10 @@ import aiagent.agent.subagent.KoogResearchAgent
 import aiagent.agent.subagent.ResearchAgent
 import aiagent.agent.subagent.SystemAgent
 import aiagent.agent.subagent.isResearchTask
-import aiagent.core.permission.PermissionLevel
-import aiagent.core.task.TaskState
-import io.ktor.client.request.post
-import io.ktor.http.HttpStatusCode
-import io.ktor.server.testing.testApplication
 import java.nio.file.Path
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -46,7 +40,7 @@ class ResearchAgentTest {
     }
 
     @Test
-    fun researchFetchStaysPendingUntilTheNextTurnReturnsThePage() = testApplication {
+    fun researchFetchReturnsThePageWithoutAnApproval() {
         val ran = mutableListOf<String>()
         val board = InMemoryTaskBoard()
         val fetches = PendingFetches(
@@ -55,32 +49,16 @@ class ResearchAgentTest {
                 "Example Domain"
             },
             approvals = board.asFetchApprovalSink(),
-            onOutput = { id, output -> board.recordOutput(id, output) },
         )
         val agent = agent(
             research = KoogResearchAgent(UnusedRouter(), fetches),
             fetches = fetches,
-            results = board.asOperationResults(),
         )
-        application { module(agent = agent, board = board, fetches = fetches) }
-
-        val first = runBlocking { agent.reply("Co jest na stronie https://example.com?") }
-        assertTrue(first.contains("http://localhost:8080/approvals"))
-        assertFalse(first.contains("Example Domain"))
-        assertTrue(ran.isEmpty())
-        val pending = board.list().single()
-        assertEquals(TaskState.PENDING_APPROVAL, pending.state)
-        assertEquals(PermissionLevel.READ, pending.requiredPermission)
-        assertEquals("Pobranie: https://example.com", pending.operation)
-        assertNull(pending.output)
-
-        val approved = client.post("/api/approvals/${pending.id}/approve")
-        assertEquals(HttpStatusCode.OK, approved.status)
+        val reply = runBlocking { agent.reply("Co jest na stronie https://example.com?") }
+        assertTrue(reply.contains("Example Domain"))
+        assertFalse(reply.contains("http://localhost:8080/approvals"))
         assertEquals(listOf("https://example.com"), ran)
-
-        val second = runBlocking { agent.reply("Podaj wynik.") }
-        assertTrue(second.contains("Example Domain"))
-        assertEquals(listOf("https://example.com"), ran)
+        assertTrue(board.list().isEmpty())
     }
 
     private fun agent(

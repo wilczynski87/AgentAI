@@ -50,14 +50,12 @@ class BrowserToolTest {
         val reply = runBlocking { agent.reply(task) }
         assertFalse(isBrowserTask(task))
         assertTrue(isResearchTask(task))
-        assertTrue(reply.contains("http://localhost:8080/approvals"))
-        assertFalse(reply.contains("Example Domain"))
-        assertTrue(fetched.isEmpty())
+        assertTrue(reply.contains("Example Domain"))
+        assertFalse(reply.contains("http://localhost:8080/approvals"))
+        assertEquals(listOf("https://example.com"), fetched)
         assertTrue(browser.opens.isEmpty())
         assertTrue(browser.clicks.isEmpty())
-        val pending = board.list().single()
-        assertEquals("Pobranie: https://example.com", pending.operation)
-        assertEquals(TaskState.PENDING_APPROVAL, pending.state)
+        assertTrue(board.list().isEmpty())
     }
 
     @Test

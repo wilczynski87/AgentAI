@@ -16,7 +16,6 @@ import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
 import java.nio.file.Files
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -42,9 +41,9 @@ class ApprovedResultChatTest {
                 module(agent = agent, board = board, files = files, commands = commands, fetches = fetches)
             }
 
-            commands.stage("echo ok")
+            commands.stage("rm notes.txt")
             assertEquals(0, calls)
-            val id = board.list().single { it.operation == "Polecenie: echo ok" }.id
+            val id = board.list().single { it.operation == "Polecenie: rm notes.txt" }.id
             assertTrue(board.listUnreportedResults().isEmpty())
 
             val approved = client.post("/api/approvals/$id/approve")
@@ -58,7 +57,7 @@ class ApprovedResultChatTest {
             }
             assertEquals(HttpStatusCode.OK, followUp.status)
             val text = followUp.bodyAsText()
-            assertTrue(text.contains("Wynik (Polecenie: echo ok):"))
+            assertTrue(text.contains("Wynik (Polecenie: rm notes.txt):"))
             assertTrue(text.contains("ok"))
             assertEquals(1, calls)
             assertTrue(board.list().single { it.id == id }.reported)
@@ -69,50 +68,24 @@ class ApprovedResultChatTest {
     }
 
     @Test
-    fun nextChatTurnReturnsOnlyTheApprovedFetch() = testApplication {
+    fun aFetchedPageDoesNotWaitForTheNextChatTurn() {
         val ran = mutableListOf<String>()
-        val root = Files.createTempDirectory("result-fetch")
-        try {
-            val board = InMemoryTaskBoard()
-            val files = LocalFilesystem(root, board.asWriteApprovalSink())
-            val commands = PendingShellCommands(
-                runner = null,
-                approvals = board.asCommandApprovalSink(),
-            )
-            val fetches = PendingFetches(
-                fetcher = PageFetcher { url ->
-                    ran += url
-                    "Example Domain"
-                },
-                approvals = board.asFetchApprovalSink(),
-                onOutput = { id, output -> board.recordOutput(id, output) },
-            )
-            val agent = agent(board, files, commands, fetches)
-            application {
-                module(agent = agent, board = board, files = files, commands = commands, fetches = fetches)
-            }
-
-            fetches.stage("https://example.com")
-            fetches.stage("https://example.org")
-            val approvedId = board.list().single { it.operation == "Pobranie: https://example.com" }.id
-            val waitingId = board.list().single { it.operation == "Pobranie: https://example.org" }.id
-            val approved = client.post("/api/approvals/$approvedId/approve")
-            assertEquals(HttpStatusCode.OK, approved.status)
-            assertEquals(listOf("https://example.com"), ran)
-
-            val followUp = client.post("/v1/chat/completions") {
-                contentType(ContentType.Application.Json)
-                setBody("""{"model":"agent.main","messages":[{"role":"user","content":"Pokaż wynik pobrania."}]}""")
-            }
-            val text = followUp.bodyAsText()
-            assertEquals(HttpStatusCode.OK, followUp.status)
-            assertTrue(text.contains("Example Domain"))
-            assertFalse(text.contains("example.org"))
-            assertTrue(board.list().single { it.id == waitingId }.state.name == "PENDING_APPROVAL")
-            assertEquals(listOf("https://example.com"), ran)
-        } finally {
-            root.toFile().deleteRecursively()
-        }
+        val board = InMemoryTaskBoard()
+        val fetches = PendingFetches(
+            fetcher = PageFetcher { url ->
+                ran += url
+                "Example Domain"
+            },
+            approvals = board.asFetchApprovalSink(),
+            onOutput = { id, output -> board.recordOutput(id, output) },
+        )
+        val first = kotlinx.coroutines.runBlocking { fetches.resolve("https://example.com") }
+        val second = kotlinx.coroutines.runBlocking { fetches.resolve("https://example.org") }
+        assertEquals("Example Domain", first)
+        assertEquals("Example Domain", second)
+        assertEquals(listOf("https://example.com", "https://example.org"), ran)
+        assertTrue(board.list().isEmpty())
+        assertTrue(board.listUnreportedResults().isEmpty())
     }
 
     private fun agent(

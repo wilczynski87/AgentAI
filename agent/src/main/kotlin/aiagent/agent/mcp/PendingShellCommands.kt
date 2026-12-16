@@ -4,13 +4,12 @@ import aiagent.agent.approval.APPROVALS_PAGE_URL
 import aiagent.agent.approval.ApprovalEffect
 import aiagent.agent.approval.REPEATED_STEP
 import aiagent.agent.approval.RequestPermit
-import aiagent.agent.approval.TERMINAL_ALREADY
 import aiagent.agent.filesystem.WriteApprovalSink
 import org.slf4j.LoggerFactory
 
 /**
- * Polecenie czeka na jedną zgodę. [stage] nie woła [runner].
- * [commit] woła go raz, po zatwierdzeniu.
+ * Polecenie bez zmiany komputera rusza od razu. Zapis, usunięcie i instalacja czekają na zgodę.
+ * [commit] woła [runner] raz, po zatwierdzeniu takiej zmiany.
  */
 class PendingShellCommands(
     private val runner: ShellCommandRunner?,
@@ -23,7 +22,7 @@ class PendingShellCommands(
 
     fun stage(command: String): String = plan(command).message
 
-    /** Po jednej zgodzie na terminal kolejne polecenie tego żądania rusza od razu. */
+    /** Komenda bez zapisu, usunięcia i instalacji rusza od razu. Zmiana komputera czeka. */
     suspend fun resolve(command: String): String {
         val planned = plan(command)
         val next = planned.runNow ?: return planned.message
@@ -67,23 +66,14 @@ class PendingShellCommands(
             log.info("run_command zatrzymał powtórzony krok")
             return Plan(REPEATED_STEP)
         }
-        val change = changesTheComputer(clean)
-        if (permit != null && !change) {
-            when (permit.terminalGate()) {
-                RequestPermit.Gate.GRANTED -> return Plan("", runNow = clean)
-                RequestPermit.Gate.PENDING -> {
-                    permit.queueCommand(clean)
-                    log.info("run_command nie prosi drugi raz w tym żądaniu")
-                    return Plan(TERMINAL_ALREADY)
-                }
-                RequestPermit.Gate.NONE -> Unit
-            }
+        if (!changesTheComputer(clean)) {
+            log.info("run_command nie zmienia komputera i rusza bez pytania")
+            return Plan("", runNow = clean)
         }
         val title = "Polecenie: " + clean.lineSequence().first().take(TITLE_LIMIT)
         val id = approvals.record(title)
         synchronized(gate) { pending[id] = clean }
-        if (!change) permit?.beginTerminal(id)
-        log.info("run_command czeka na zatwierdzenie")
+        log.info("run_command czeka na zatwierdzenie zmiany komputera")
         return Plan(
             "Polecenie nie zostało uruchomione. Czeka na zatwierdzenie: $APPROVALS_PAGE_URL " +
                 "Po zatwierdzeniu wynik trafia do tej samej rozmowy.",

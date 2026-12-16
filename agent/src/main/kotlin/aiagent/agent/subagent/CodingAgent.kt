@@ -19,7 +19,7 @@ import aiagent.agent.router.answerPrompt
 import aiagent.agent.trace.AgentTraces
 import org.slf4j.LoggerFactory
 
-/** Agent kodu w tym samym procesie. Odczyt jest wolny. Zapis i polecenie czekają na jedną zgodę. */
+/** Agent kodu w tym samym procesie. Odczyt jest wolny. Zapis czeka na zgodę. */
 interface CodingAgent : SubAgent {
     override val kind: SubAgentKind
         get() = SubAgentKind.CODING
@@ -80,8 +80,9 @@ class KoogCodingAgent(
             "You are the coding agent. $POLISH_ANSWER_INSTRUCTION $POLISH_REPLY " +
                 "Odczyt w katalogu projektu jest od razu. " +
                 "Zapis w katalogu oraz odczyt i zapis poza nim tylko proszą o zatwierdzenie " +
-                "i nic nie zmieniają wcześniej. run_command też tylko prosi o zatwierdzenie. " +
-                "Nie mów, że zapis, odczyt poza katalogiem albo polecenie już się wykonały."
+                "i nic nie zmieniają wcześniej. run_command bez zapisu, usunięcia i instalacji rusza od razu. " +
+                "Zapis, usunięcie i instalacja czekają na osobną zgodę. " +
+                "Nie mów, że zapis albo odczyt poza katalogiem już się wykonał przed zatwierdzeniem."
     }
 }
 

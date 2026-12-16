@@ -1,8 +1,8 @@
 package aiagent.agent.approval
 
 /**
- * Jedno żądanie użytkownika dostaje jedną zgodę na internet i jedną na terminal.
- * Kolejna strona albo kolejne polecenie bez zmiany komputera czeka w kolejce tej zgody.
+ * Jedno żądanie użytkownika zatrzymuje powtórzony krok.
+ * Strona i komenda bez zmiany komputera nie pytają. Zapis, usunięcie i instalacja pytają osobno.
  * Ten sam krok drugi raz zatrzymuje się.
  */
 class RequestPermit {

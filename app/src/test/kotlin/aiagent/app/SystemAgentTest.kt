@@ -12,16 +12,10 @@ import aiagent.agent.subagent.KoogSystemAgent
 import aiagent.agent.subagent.ResearchAgent
 import aiagent.agent.subagent.SystemAgent
 import aiagent.agent.subagent.isSystemTask
-import aiagent.core.permission.PermissionLevel
-import aiagent.core.task.TaskState
-import io.ktor.client.request.post
-import io.ktor.http.HttpStatusCode
-import io.ktor.server.testing.testApplication
 import java.nio.file.Path
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -49,7 +43,7 @@ class SystemAgentTest {
     }
 
     @Test
-    fun echoStaysPendingUntilTheNextTurnReturnsOk() = testApplication {
+    fun echoRunsWithoutAnApproval() {
         var calls = 0
         val board = InMemoryTaskBoard()
         val commands = PendingShellCommands(
@@ -58,32 +52,16 @@ class SystemAgentTest {
                 "ok"
             },
             approvals = board.asCommandApprovalSink(),
-            onOutput = { id, output -> board.recordOutput(id, output) },
         )
         val agent = agent(
             system = KoogSystemAgent(UnusedRouter(), commands),
             commands = commands,
-            results = board.asOperationResults(),
         )
-        application { module(agent = agent, board = board, commands = commands) }
-
-        val first = runBlocking { agent.reply("Uruchom w terminalu: echo ok") }
-        assertTrue(first.contains("http://localhost:8080/approvals"))
-        assertFalse(first.contains("Wynik"))
-        assertEquals(0, calls)
-        val pending = board.list().single()
-        assertEquals("Polecenie: echo ok", pending.operation)
-        assertEquals(TaskState.PENDING_APPROVAL, pending.state)
-        assertEquals(PermissionLevel.EXECUTE, pending.requiredPermission)
-        assertNull(pending.output)
-
-        val approved = client.post("/api/approvals/${pending.id}/approve")
-        assertEquals(HttpStatusCode.OK, approved.status)
+        val reply = runBlocking { agent.reply("Uruchom w terminalu: echo ok") }
+        assertTrue(reply.contains("ok"))
+        assertFalse(reply.contains("http://localhost:8080/approvals"))
         assertEquals(1, calls)
-
-        val second = runBlocking { agent.reply("Podaj wynik.") }
-        assertTrue(second.contains("ok"))
-        assertEquals(1, calls)
+        assertTrue(board.list().isEmpty())
     }
 
     private fun agent(

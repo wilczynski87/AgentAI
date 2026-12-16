@@ -18,7 +18,7 @@ import org.slf4j.LoggerFactory
 
 /**
  * Agent systemu w tym samym procesie.
- * Polecenie czeka na jedną zgodę i rusza w kontenerze, nie na hoście.
+ * Komenda bez zmiany komputera rusza od razu, w kontenerze, nie na hoście.
  */
 interface SystemAgent : SubAgent {
     override val kind: SubAgentKind
@@ -67,10 +67,10 @@ class KoogSystemAgent(
         private const val SYSTEM_PROMPT: String =
             "You are the system agent. $POLISH_ANSWER_INSTRUCTION $POLISH_REPLY " +
                 "Odpowiadasz na pytania o terminal, zasoby i Dockera. " +
-                "W jednym żądaniu użytkownika pierwsza komenda bez zmiany komputera czeka na jedną zgodę. " +
-                "Kolejnych takich komend nie pytaj. Zapis, usunięcie i instalacja zawsze pytają osobno. " +
+                "Komenda bez zapisu, usunięcia i instalacji rusza od razu. " +
+                "Zapis, usunięcie i instalacja czekają na osobną zgodę. " +
                 "Gdy narzędzie powie, że krok się powtarza, zatrzymaj się i powiedz to. " +
-                "Polecenie rusza w kontenerze dopiero po zatwierdzeniu, nie na hoście."
+                "Polecenie rusza w kontenerze, nie na hoście."
     }
 }
 

@@ -5,15 +5,14 @@ import ai.koog.agents.core.tools.annotations.Tool
 import ai.koog.agents.core.tools.reflect.ToolSet
 import aiagent.agent.trace.AgentTraces
 
-/** Jedno pobranie, jedno oczekujące zatwierdzenie. Samo narzędzie nie wychodzi do sieci. */
+/** Jedno pobranie. Strona nie czeka na zgodę. Zapis, usunięcie i instalacja pytają osobno. */
 class FetchTools(
     private val fetches: PendingFetches,
     private val onPending: () -> Unit = {},
 ) : ToolSet {
     @Tool("fetch_url")
     @LLMDescription(
-        "Prosi o pobranie strony http lub https. W jednym żądaniu użytkownika pierwsza strona " +
-            "tworzy jedno zatwierdzenie. Kolejnych stron tego żądania nie pytaj drugi raz. " +
+        "Pobiera stronę http lub https od razu, bez zatwierdzenia. " +
             "Gdy narzędzie powie, że krok się powtarza, zatrzymaj się.",
     )
     suspend fun fetchUrl(
