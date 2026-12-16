@@ -29,7 +29,9 @@ import aiagent.agent.prompt.EnglishPrompt
 import aiagent.agent.prompt.ModelEnglishPrompt
 import aiagent.agent.prompt.POLISH_REPLY
 import aiagent.agent.router.ModelRouter
+import aiagent.agent.router.answerOnFreeModels
 import aiagent.agent.router.modelRouter
+import aiagent.agent.router.promptWithEnglish
 import aiagent.agent.subagent.CodingAgent
 import aiagent.agent.subagent.KoogCodingAgent
 import aiagent.agent.subagent.KoogResearchAgent
@@ -117,22 +119,24 @@ class KoogMainAgent(
         val shellTools = ShellTools(commands) { requested = true }
         val fetchTools = FetchTools(fetches) { requested = true }
         val recall = answersFromLastingFacts(userTurn)
-        val agent = AIAgent(
-            promptExecutor = chosen.executor(),
-            llmModel = chosen.model(),
-            toolRegistry = ToolRegistry {
-                if (!recall) {
-                    tools(approvalTools)
-                    tools(filesystemTools)
-                    tools(shellTools)
-                    tools(fetchTools)
-                }
-            },
-            systemPrompt = SYSTEM_PROMPT,
-            id = "main",
-        )
-        val promptText = prepared.english ?: english.prepare(userTurn)
-        val reply = AgentTraces.model { agent.use { it.run(promptText) } }
+        val promptText = prepared.english?.let { promptWithEnglish(userTurn, it) } ?: english.prepare(userTurn)
+        val reply = answerOnFreeModels(router, chosen) { active ->
+            val agent = AIAgent(
+                promptExecutor = active.executor(),
+                llmModel = active.model(),
+                toolRegistry = ToolRegistry {
+                    if (!recall) {
+                        tools(approvalTools)
+                        tools(filesystemTools)
+                        tools(shellTools)
+                        tools(fetchTools)
+                    }
+                },
+                systemPrompt = SYSTEM_PROMPT,
+                id = "main",
+            )
+            AgentTraces.model { agent.use { it.run(promptText) } }
+        }
         return replyWithFileText(replyWithApprovalPage(reply, requested), readText)
     }
 
@@ -144,19 +148,22 @@ class KoogMainAgent(
         val prepared = router.prepare(origin)
         val chosen = prepared.router
         log.info("Główny agent dokańcza zadanie na pobranej treści ({})", chosen.modelId)
-        val agent = AIAgent(
-            promptExecutor = chosen.executor(),
-            llmModel = chosen.model(),
-            toolRegistry = ToolRegistry {},
-            systemPrompt = CONTINUE_PROMPT,
-            id = "continue",
-        )
-        val translated = prepared.english ?: english.prepare(origin.trim().take(ORIGIN_LIMIT))
+        val translated = prepared.english?.let { promptWithEnglish(origin, it) }
+            ?: english.prepare(origin.trim().take(ORIGIN_LIMIT))
         val task = translated.trim().take(ORIGIN_LIMIT)
         val prompt = "User task:\n$task\n\n" +
             "The page is already fetched. Do not ask for the same URL and do not publish the ad.\n\n" +
             material.trim().take(MATERIAL_LIMIT)
-        return AgentTraces.model { agent.use { it.run(prompt) } }
+        return answerOnFreeModels(router, chosen) { active ->
+            val agent = AIAgent(
+                promptExecutor = active.executor(),
+                llmModel = active.model(),
+                toolRegistry = ToolRegistry {},
+                systemPrompt = CONTINUE_PROMPT,
+                id = "continue",
+            )
+            AgentTraces.model { agent.use { it.run(prompt) } }
+        }
     }
 
     companion object {

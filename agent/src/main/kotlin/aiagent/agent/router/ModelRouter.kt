@@ -1,7 +1,6 @@
 package aiagent.agent.router
 
-import ai.koog.agents.core.agent.AIAgent
-import ai.koog.agents.core.tools.ToolRegistry
+import ai.koog.prompt.dsl.prompt
 import ai.koog.prompt.executor.clients.anthropic.AnthropicLLMClient
 import ai.koog.prompt.executor.clients.anthropic.AnthropicModels
 import ai.koog.prompt.executor.clients.openai.OpenAIClientSettings
@@ -12,7 +11,7 @@ import ai.koog.prompt.executor.model.PromptExecutor
 import ai.koog.prompt.executor.ollama.client.OllamaClient
 import ai.koog.prompt.executor.ollama.client.OllamaModels
 import ai.koog.prompt.llm.LLModel
-import ai.koog.utils.io.use
+import ai.koog.prompt.message.Message
 import aiagent.agent.trace.AgentTraces
 import java.util.concurrent.ConcurrentHashMap
 import org.slf4j.LoggerFactory
@@ -33,6 +32,8 @@ interface ModelRouter {
      * `english` ustawione oznacza, że tłumaczenie już jest i drugie wywołanie nie jest potrzebne.
      */
     suspend fun prepare(userTurn: String): PreparedTurn = PreparedTurn(forTurn(userTurn), null)
+
+    fun anotherFree(excluded: Set<String>): ModelRouter? = null
 
     fun executor(): PromptExecutor
 
@@ -76,13 +77,14 @@ class FreeOnlineModelRouter(
             "W pozostałych przypadkach odpowiada darmowy model. Płatne modele nie są domyślne."
 
     override suspend fun prepare(userTurn: String): PreparedTurn {
+        val source = latestUserText(userTurn)
         val raw = try {
-            classify(userTurn)
+            classify(source)
         } catch (error: Exception) {
             log.warn("Router online nie wybrał modelu ({})", error.javaClass.simpleName)
             ""
         }
-        val route = parseOnlineRoute(raw, userTurn, freeAnswerModel(env))
+        val route = parseOnlineRoute(raw, source, freeAnswerModel(env))
         val chosen = if (route.easyAndFast) ollama else client(route.freeModelId)
         log.info(
             "Router online: łatwe i szybkie={}, odpowiedź={} ({})",
@@ -91,6 +93,11 @@ class FreeOnlineModelRouter(
             chosen.modelId,
         )
         return PreparedTurn(chosen, route.english)
+    }
+
+    override fun anotherFree(excluded: Set<String>): ModelRouter? {
+        val id = nextFreeModelId(excluded) ?: return null
+        return client(id)
     }
 
     override fun executor(): PromptExecutor = client(modelId).executor()
@@ -109,16 +116,17 @@ class FreeOnlineModelRouter(
 
 internal suspend fun askFreeRouter(env: (String) -> String?, text: String): String {
     val chosen = ChosenModelRouter(openRouterSelection(env, DEFAULT_ROUTER_MODEL))
-    val agent = AIAgent(
-        promptExecutor = chosen.executor(),
-        llmModel = chosen.model(),
-        toolRegistry = ToolRegistry {},
-        systemPrompt = routerPrompt(freeAnswerModel(env)),
-        id = "router",
-    )
-    return AgentTraces.model {
-        agent.use { it.run(text.take(ROUTER_INPUT_LIMIT)) }
-    }.trim()
+    val response: Message.Assistant = AgentTraces.model {
+        chosen.executor().execute(
+            prompt = prompt("router") {
+                system(routerPrompt(freeAnswerModel(env)))
+                user(text.take(ROUTER_INPUT_LIMIT))
+            },
+            model = chosen.model(),
+            tools = emptyList(),
+        )
+    }
+    return response.textContent().trim()
 }
 
 class ChosenModelRouter(
@@ -161,3 +169,30 @@ class ChosenModelRouter(
 }
 
 private const val ROUTER_INPUT_LIMIT: Int = 6000
+private val retryLog = LoggerFactory.getLogger("aiagent.agent.router.FreeRetry")
+private const val FREE_LIMIT_RETRIES: Int = 4
+
+suspend fun <T> answerOnFreeModels(
+    owner: ModelRouter,
+    first: ModelRouter,
+    invoke: suspend (ModelRouter) -> T,
+): T {
+    var current = first
+    val excluded = linkedSetOf<String>()
+    var retries = 0
+    while (true) {
+        try {
+            return invoke(current)
+        } catch (error: Exception) {
+            val limited = current.providerName == "openrouter" &&
+                current.modelId.endsWith(":free") &&
+                isUpstreamLimit(error)
+            if (!limited || retries >= FREE_LIMIT_RETRIES) throw error
+            excluded += current.modelId
+            val next = owner.anotherFree(excluded) ?: throw error
+            retryLog.info("Darmowy model {} jest ograniczony. Następny: {}", current.modelId, next.modelId)
+            retries += 1
+            current = next
+        }
+    }
+}

@@ -12,6 +12,8 @@ import aiagent.agent.mcp.ShellTools
 import aiagent.agent.prompt.EnglishPrompt
 import aiagent.agent.prompt.POLISH_REPLY
 import aiagent.agent.router.ModelRouter
+import aiagent.agent.router.answerOnFreeModels
+import aiagent.agent.router.promptWithEnglish
 import aiagent.agent.trace.AgentTraces
 import org.slf4j.LoggerFactory
 
@@ -49,18 +51,20 @@ class KoogCodingAgent(
         val shellTools = ShellTools(commands) { requested = true }
         val prepared = router.prepare(task)
         val chosen = prepared.router
-        val promptText = prepared.english ?: english.prepare(task)
-        val agent = AIAgent(
-            promptExecutor = chosen.executor(),
-            llmModel = chosen.model(),
-            toolRegistry = ToolRegistry {
-                tools(filesystemTools)
-                tools(shellTools)
-            },
-            systemPrompt = SYSTEM_PROMPT,
-            id = "coding",
-        )
-        val reply = AgentTraces.model { agent.use { it.run(promptText) } }
+        val promptText = prepared.english?.let { promptWithEnglish(task, it) } ?: english.prepare(task)
+        val reply = answerOnFreeModels(router, chosen) { active ->
+            val agent = AIAgent(
+                promptExecutor = active.executor(),
+                llmModel = active.model(),
+                toolRegistry = ToolRegistry {
+                    tools(filesystemTools)
+                    tools(shellTools)
+                },
+                systemPrompt = SYSTEM_PROMPT,
+                id = "coding",
+            )
+            AgentTraces.model { agent.use { it.run(promptText) } }
+        }
         return replyWithFileText(replyWithApprovalPage(reply, requested), readText)
     }
 

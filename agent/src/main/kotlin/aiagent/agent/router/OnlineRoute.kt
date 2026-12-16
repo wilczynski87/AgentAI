@@ -18,7 +18,6 @@ val FREE_MODEL_IDS: Set<String> = linkedSetOf(
     "nvidia/nemotron-3.5-super-vl:free",
     "nvidia/nemotron-3.5-lightning:free",
     "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-    "meta/muse-ember-1.1:free",
     "recursive/flint-v1.1:free",
     "scaledown/toolcall:free",
     "scaledown/toolcall-fast:free",
@@ -27,6 +26,30 @@ val FREE_MODEL_IDS: Set<String> = linkedSetOf(
 
 const val DEFAULT_FREE_ANSWER_MODEL: String = "google/gemma-4-31b-it:free"
 const val DEFAULT_ROUTER_MODEL: String = "nvidia/nemotron-3.5-lightning:free"
+
+/** Kolejność zapasowa, gdy nazwany darmowy model odrzuci wywołanie limitem. */
+val FREE_FALLBACK_ORDER: List<String> = listOf(
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "nvidia/nemotron-3.5-lightning:free",
+    "liquid/lfm-3-1.7b:free",
+    "recursive/flint-v1.1:free",
+    "google/gemma-4-31b-it:free",
+    "google/gemma-4-26b-a4b-it:free",
+    "z-ai/glm-5.3:free",
+)
+
+fun nextFreeModelId(excluded: Set<String>): String? =
+    FREE_FALLBACK_ORDER.firstOrNull { it !in excluded && it in FREE_MODEL_IDS }
+
+fun isUpstreamLimit(error: Throwable): Boolean {
+    var current: Throwable? = error
+    while (current != null) {
+        val text = current.message.orEmpty()
+        if ("429" in text || "rate-limited" in text) return true
+        current = current.cause
+    }
+    return false
+}
 
 fun freeAnswerModel(env: (String) -> String?): String {
     val requested = env("OPENROUTER_MODEL")?.trim()?.lowercase()
@@ -59,8 +82,8 @@ fun parseOnlineRoute(
 ): OnlineRoute {
     val fallback = fallbackModel.takeIf { it in FREE_MODEL_IDS } ?: DEFAULT_FREE_ANSWER_MODEL
     val text = unwrapRouteText(raw)
-    val easyWord = EASY_LINE.find(text)?.groupValues?.get(1)?.lowercase()
-    val named = MODEL_LINE.find(text)?.groupValues?.get(1)?.normalizeModelId()
+    val easyWord = EASY_LINE.findAll(text).lastOrNull()?.groupValues?.get(1)?.lowercase()
+    val named = MODEL_LINE.findAll(text).lastOrNull()?.groupValues?.get(1)?.normalizeModelId()
     val english = englishFrom(text, source)
     return OnlineRoute(
         easyAndFast = easyWord in EASY_YES,
@@ -86,8 +109,26 @@ private fun unwrapRouteText(raw: String): String {
     return FENCE.find(withoutThink)?.groupValues?.get(1)?.trim() ?: withoutThink
 }
 
+/** Ostatnia linia użytkownika. Otoczka pamięci nie jest zadaniem do oceny. */
+fun latestUserText(userTurn: String): String {
+    val line = userTurn.lineSequence().lastOrNull { it.startsWith("user:") } ?: return userTurn.trim()
+    return line.removePrefix("user:").trim().ifEmpty { userTurn.trim() }
+}
+
+/** Wstawia angielski tekst ostatniej wypowiedzi i zostawia resztę rozmowy. */
+fun promptWithEnglish(fullTurn: String, english: String): String {
+    val clean = english.trim()
+    if (clean.isEmpty()) return fullTurn
+    val lines = fullTurn.lines()
+    val index = lines.indexOfLast { it.startsWith("user:") }
+    if (index < 0) return clean
+    val updated = lines.toMutableList()
+    updated[index] = "user: $clean"
+    return updated.joinToString("\n")
+}
+
 private fun englishFrom(text: String, source: String): String {
-    val mark = ENGLISH_MARK.find(text) ?: return source.trim()
+    val mark = ENGLISH_MARK.findAll(text).lastOrNull() ?: return source.trim()
     val body = text.substring(mark.range.last + 1)
     val cleaned = body.lineSequence()
         .filterNot { line -> line.trim().matches(HEADER_LINE) }

@@ -4,8 +4,11 @@ import aiagent.agent.router.DEFAULT_FREE_ANSWER_MODEL
 import aiagent.agent.router.DEFAULT_OLLAMA_MODEL
 import aiagent.agent.router.DEFAULT_ROUTER_MODEL
 import aiagent.agent.router.FREE_MODEL_IDS
+import aiagent.agent.router.isUpstreamLimit
+import aiagent.agent.router.nextFreeModelId
 import aiagent.agent.router.modelRouter
 import aiagent.agent.router.parseOnlineRoute
+import aiagent.agent.router.promptWithEnglish
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -195,6 +198,58 @@ class OnlineRouteTest {
         assertTrue(note.contains("Ollama"))
         assertFalse(note.contains("test-openrouter"))
         assertFalse(note.contains("gpt-4"))
+    }
+
+    @Test
+    fun aLimitedFreeModelYieldsToTheNextFreeModel() {
+        assertEquals(
+            "nvidia/nemotron-3-ultra-550b-a55b:free",
+            nextFreeModelId(setOf("google/gemma-4-31b-it:free")),
+        )
+        assertTrue(requireNotNull(nextFreeModelId(emptySet())).endsWith(":free"))
+        assertTrue(isUpstreamLimit(IllegalStateException("Status code: 429")))
+        assertFalse(isUpstreamLimit(IllegalStateException("connection refused")))
+        assertFalse("meta/muse-ember-1.1:free" in FREE_MODEL_IDS)
+    }
+
+    @Test
+    fun memoryWrapperIsNotWhatTheRouterJudges() {
+        val seen = mutableListOf<String>()
+        val turn = """
+            To jest kontynuacja rozmowy. Masz krótkie podsumowanie starszych wypowiedzi i historię projektu.
+
+            Ostatnie wypowiedzi:
+            user: Cześć, co u Ciebie?
+        """.trimIndent()
+        val router = modelRouter(openRouterEnv()) { text ->
+            seen += text
+            "EASY: yes\nMODEL: ollama\nENGLISH: Hi, how are you?"
+        }
+        val prepared = runBlocking { router.prepare(turn) }
+        assertEquals(listOf("Cześć, co u Ciebie?"), seen)
+        assertEquals("ollama", prepared.router.providerName)
+        assertEquals(DEFAULT_OLLAMA_MODEL, prepared.router.modelId)
+        val prompt = promptWithEnglish(turn, requireNotNull(prepared.english))
+        assertTrue(prompt.contains("kontynuacja rozmowy"))
+        assertTrue(prompt.contains("user: Hi, how are you?"))
+        assertFalse(prompt.contains("Cześć"))
+    }
+
+    @Test
+    fun theLastDecisionWinsOverEarlierReasoning() {
+        val route = parseOnlineRoute(
+            """
+            EASY: no
+            MODEL: openai/gpt-4o
+            The greeting is simple.
+            EASY: yes
+            MODEL: ollama
+            ENGLISH: Hi, how are you?
+            """.trimIndent(),
+            "Cześć, co u Ciebie?",
+        )
+        assertTrue(route.easyAndFast)
+        assertEquals("Hi, how are you?", route.english)
     }
 
     @Test
