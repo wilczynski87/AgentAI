@@ -10,10 +10,21 @@ data class ChatTurn(
  * Pamięć rozmowy. Na każde żądanie zwraca krótkie podsumowanie i kilka ostatnich
  * wypowiedzi, nie całą historię.
  */
+/** Jedna rozmowa z bazy, bez całej historii. Temat bierze się z pierwszej wypowiedzi użytkownika. */
+data class ConversationHead(
+    val id: String,
+    val summary: String,
+    val firstUser: String,
+)
+
 interface ConversationMemory : MemoryStore {
     fun promptFor(conversationId: String, incoming: List<ChatTurn>): String
 
     fun recordReply(conversationId: String, reply: String)
+
+    fun listedConversations(): List<ConversationHead> = emptyList()
+
+    fun storedTurns(conversationId: String): List<ChatTurn>? = null
 }
 
 /** Brak bazy. Testy dostają wiadomości z żądania, bez zapisu. */
@@ -72,6 +83,13 @@ class LoggingConversationMemory(
         val (older, _) = splitConversation(log.loadTurns(conversationId))
         log.writeSummary(conversationId, conversationSummary(older))
     }
+
+    override fun listedConversations(): List<ConversationHead> = log.listHeads()
+
+    override fun storedTurns(conversationId: String): List<ChatTurn>? {
+        if (log.listHeads().none { head -> head.id == conversationId }) return null
+        return log.loadTurns(conversationId)
+    }
 }
 
 interface ConversationLog {
@@ -80,6 +98,8 @@ interface ConversationLog {
     fun appendTurns(conversationId: String, turns: List<ChatTurn>)
 
     fun writeSummary(conversationId: String, summary: String)
+
+    fun listHeads(): List<ConversationHead> = emptyList()
 }
 
 fun normalizeTurn(turn: ChatTurn): ChatTurn? {

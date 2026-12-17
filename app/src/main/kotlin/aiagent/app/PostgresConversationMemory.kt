@@ -1,6 +1,7 @@
 package aiagent.app
 
 import aiagent.agent.memory.ChatTurn
+import aiagent.agent.memory.ConversationHead
 import aiagent.agent.memory.ConversationLog
 import aiagent.agent.memory.ConversationMemory
 import aiagent.agent.memory.FACT_DIMENSION
@@ -146,6 +147,34 @@ class PostgresConversationLog(
             } catch (error: Exception) {
                 connection.rollback()
                 throw error
+            }
+        }
+    }
+
+    override fun listHeads(): List<ConversationHead> = pool.connection.use { connection ->
+        connection.prepareStatement(
+            """
+            SELECT c.id, c.summary,
+                   COALESCE((
+                     SELECT t.content FROM chat_turn t
+                     WHERE t.conversation_id = c.id AND lower(t.role) = 'user'
+                     ORDER BY t.position
+                     LIMIT 1
+                   ), '')
+            FROM conversation c
+            ORDER BY c.updated_at DESC, c.id
+            """.trimIndent(),
+        ).use { statement ->
+            statement.executeQuery().use { rows ->
+                val heads = mutableListOf<ConversationHead>()
+                while (rows.next()) {
+                    heads += ConversationHead(
+                        rows.getString(1),
+                        rows.getString(2).orEmpty(),
+                        rows.getString(3).orEmpty(),
+                    )
+                }
+                heads
             }
         }
     }

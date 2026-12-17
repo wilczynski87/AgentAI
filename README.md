@@ -100,6 +100,10 @@ Open WebUI woła nasz proces zmiennymi (ustawione w `compose.yaml`):
 
 Kontenery widzą się po nazwie usługi. Z hosta Ollama jest pod `http://localhost:11434`, a proces Ktor pod `http://localhost:8080`. W Compose adres Ollamy to `http://ollama:11434` (zmienna `OLLAMA_BASE_URL`).
 
+### Rozmowy
+
+[http://localhost:8080/](http://localhost:8080/) pokazuje zapisane rozmowy. Wiersz ma temat, agenta i zatwierdzenia tej rozmowy. Otwarcie wiersza wraca do jej wypowiedzi.
+
 ### Zatwierdzenia
 
 [http://localhost:8080/approvals](http://localhost:8080/approvals)
@@ -169,7 +173,7 @@ Testy kształtu API, z agentem-zaślepką:
 
 Trzy moduły Gradle, jeden proces:
 
-- `app` — Ktor: `/v1/chat/completions` (JSON i SSE), `/v1/models`, `/health`, strona `/approvals` i `/api/approvals`, panel `/panel`. Czat zostaje w Open WebUI.
+- `app` — Ktor: `/v1/chat/completions` (JSON i SSE), `/v1/models`, `/health`, strona `/` z historią rozmów, `/approvals` i `/api/approvals`, panel `/panel`. Czat zostaje w Open WebUI.
 - `agent` — główny agent Kooga oraz agenci kodu, research i system w tym samym procesie, `request_approval`, pliki `read_file` i `write_file`, `run_command`, `fetch_url` oraz przeglądarka Playwright. Przy pustym `MODEL_PROVIDER` darmowy model online wybiera Ollamę albo inny darmowy model. Jawne `MODEL_PROVIDER` wygrywa.
 - `core` — typy zadania i poziomu uprawnienia oraz interfejs tablicy decyzji.
 

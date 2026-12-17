@@ -38,7 +38,6 @@ import io.ktor.server.netty.Netty
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.cors.routing.CORS
 import io.ktor.server.response.respond
-import io.ktor.server.response.respondRedirect
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
@@ -194,7 +193,22 @@ fun Application.module(
             call.respond(HttpStatusCode.NoContent)
         }
         get("/") {
-            call.respondRedirect("/approvals")
+            call.respondText(
+                renderHistory(conversation, board.list()),
+                ContentType.Text.Html.withCharset(Charsets.UTF_8),
+            )
+        }
+        get("/conversations/{id}") {
+            val id = call.parameters["id"]?.trim().orEmpty()
+            val turns = conversation.storedTurns(id)
+            if (turns == null) {
+                call.respond(HttpStatusCode.NotFound, "Nie ma takiej rozmowy.")
+                return@get
+            }
+            call.respondText(
+                renderConversation(id, turns, board.list()),
+                ContentType.Text.Html.withCharset(Charsets.UTF_8),
+            )
         }
         get("/panel") {
             val pending = board.list().filter { it.state == TaskState.PENDING_APPROVAL }
