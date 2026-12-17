@@ -63,7 +63,7 @@ internal fun renderPanel(
           <main>
             <h1>Panel</h1>
             <p class="lead">Podgląd tego procesu. Czat zostaje w Open WebUI
-              (<a href="http://localhost:3002">localhost:3002</a>, model <code>agent.main</code>).
+              (<a href="http://localhost:3010">localhost:3010</a>, model <code>agent.main</code>).
               Decyzje są na stronie <a href="/approvals">zatwierdzeń</a>.</p>
             <h2>Agenci</h2>
             <ul>

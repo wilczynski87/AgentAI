@@ -47,7 +47,7 @@ internal fun renderApprovals(tasks: List<AgentTask>): String {
             <h1>Zatwierdzenia</h1>
             <p class="lead">Jedna operacja, jedna decyzja. Podgląd agentów jest na
               <a href="/panel">panelu</a>. Czat jest w Open WebUI
-              (<a href="http://localhost:3002">localhost:3002</a>, model <code>agent.main</code>).
+              (<a href="http://localhost:3010">localhost:3010</a>, model <code>agent.main</code>).
               W jednej rozmowie jest jedno zatwierdzenie odczytu. Po nim kolejne odczyty,
               także poza katalogiem, oraz otwarcie i kliknięcie nie pytają. Zapis, usunięcie
               i instalacja pytają za każdym razem i ruszają dopiero po zatwierdzeniu.
